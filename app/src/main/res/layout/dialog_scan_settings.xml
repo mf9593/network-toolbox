@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 设备扫描设置：扫描速度、扫描模式、标题来源优先级。
      结构：固定标题 + 可滚动内容 + 固定保存按钮。
-     内容再长也不会把标题或保存按钮挤走，弹窗还能拖到接近全屏。 -->
+     内容再长也不会把标题或保存按钮挤走，弹窗还能拖到接近全屏。
+     注意：根布局不要再铺一层不透明背景，否则会盖住 sheet 的顶部圆角。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface"
     android:orientation="vertical">
 
     <!-- 固定头部 -->

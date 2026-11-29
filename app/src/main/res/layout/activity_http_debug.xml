@@ -6,7 +6,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:fitsSystemWindows="true"
-    android:background="?attr/colorSurface">
+    android:background="?android:attr/colorBackground">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
@@ -100,7 +100,9 @@
                     android:id="@+id/bodyEditText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:gravity="top|start"
                     android:inputType="textMultiLine"
+                    android:maxLines="3"
                     android:minLines="3"
                     android:textSize="13sp"
                     android:typeface="monospace" />
@@ -125,8 +127,10 @@
                     android:id="@+id/headerEditText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:gravity="top|start"
                     android:inputType="textMultiLine"
-                    android:minLines="2"
+                    android:maxLines="3"
+                    android:minLines="3"
                     android:textSize="13sp"
                     android:typeface="monospace" />
 
@@ -152,7 +156,7 @@
                     android:layout_height="wrap_content"
                     android:inputType="text"
                     android:singleLine="true"
-                    android:textSize="13sp" />
+                    android:textSize="14sp" />
 
             </com.google.android.material.textfield.TextInputLayout>
 

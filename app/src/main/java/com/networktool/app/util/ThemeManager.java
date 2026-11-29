@@ -5,11 +5,23 @@ import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.util.TypedValue;
+import android.view.View;
+import android.view.Window;
+import android.widget.EditText;
+import android.widget.ImageView;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatDelegate;
+import androidx.appcompat.widget.SwitchCompat;
 import androidx.core.content.ContextCompat;
 
+import com.google.android.material.bottomsheet.BottomSheetDialog;
+import com.google.android.material.shape.MaterialShapeDrawable;
 import com.networktool.app.NetworkToolApplication;
 import com.networktool.app.R;
 
@@ -35,6 +47,16 @@ public class ThemeManager {
     /* 默认主题色 - 经典绿 */
     public static final int DEFAULT_COLOR = 0xFF00DAC5;
     public static final int DEFAULT_COLOR_DARK = 0xFF00B5A1;
+
+    /** 上一次主题色：用于把已经用旧主题色调和过的背景重新映射到新主题色 */
+    private static int previousThemeColor;
+    /** 本进程用过的主题色，用于切换多次后仍能把旧窗口的背景映射到最新颜色 */
+    private static final java.util.LinkedHashSet<Integer> USED_THEME_COLORS =
+            new java.util.LinkedHashSet<>();
+
+    static {
+        USED_THEME_COLORS.add(DEFAULT_COLOR);
+    }
 
     /* 预设主题颜色数组 */
     public static final int[] PRESET_COLORS = {
@@ -85,11 +107,42 @@ public class ThemeManager {
      * 设置主题颜色
      */
     public static void setThemeColor(int color) {
+        previousThemeColor = getThemeColor();
+        USED_THEME_COLORS.add(previousThemeColor);
+        USED_THEME_COLORS.add(color);
+        while (USED_THEME_COLORS.size() > 12) {
+            java.util.Iterator<Integer> iterator = USED_THEME_COLORS.iterator();
+            if (!iterator.hasNext()) break;
+            iterator.next();
+            iterator.remove();
+        }
         int darkColor = darkenColor(color, 0.85f);
         prefs().edit()
                 .putInt(PREF_KEY_THEME_COLOR, color)
                 .putInt(PREF_KEY_THEME_COLOR_DARK, darkColor)
                 .apply();
+    }
+
+    /**
+     * 本进程用过的主题色（含当前色）。
+     *
+     * <p>用于背景调和色的反向映射：用户连续切换多次主题时，隐藏页面里可能还是
+     * 更早的主题色，遍历时要能认出这些旧调和色并统一换到当前色。</p>
+     */
+    public static java.util.List<Integer> getUsedThemeColors() {
+        USED_THEME_COLORS.add(getThemeColor());
+        return new java.util.ArrayList<>(USED_THEME_COLORS);
+    }
+
+    /**
+     * 上一次主题色（进程内有效）；0 表示本进程还没切过主题色。
+     *
+     * <p>页面/弹窗的背景色是用主题色调和出来的。切换主题色后，旧窗口里的背景
+     * 已经是「旧主题色的调和色」，不再是静态默认色；遍历时要把旧调和色也映射到
+     * 新主题色，所以需要记住上一次的主题色。</p>
+     */
+    public static int getPreviousThemeColor() {
+        return previousThemeColor;
     }
 
     /**
@@ -262,17 +315,119 @@ public class ThemeManager {
                                        Context context) {
         if (layout == null || context == null) return;
         int accent = getAccessibleThemeColor(context);
-        int onSurface = getOnSurfaceColor(context);
         int variant = getOnSurfaceVariantColor(context);
         layout.setBoxStrokeColor(accent);
         layout.setHintTextColor(ColorStateList.valueOf(variant));
         layout.setDefaultHintTextColor(ColorStateList.valueOf(variant));
         android.widget.EditText editText = layout.getEditText();
         if (editText != null) {
-            editText.setTextColor(onSurface);
-            editText.setHintTextColor(variant);
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                tintTextHandles(editText, accent);
+            applyEditTextTheme(editText, context);
+        }
+    }
+
+    /**
+     * 普通 EditText（不在 TextInputLayout 里）的编辑高亮：文字、hint、光标、选区把手。
+     */
+    public static void applyEditTextTheme(EditText editText, Context context) {
+        if (editText == null || context == null) return;
+        int accent = getAccessibleThemeColor(context);
+        int onSurface = getOnSurfaceColor(context);
+        int variant = getOnSurfaceVariantColor(context);
+        editText.setTextColor(onSurface);
+        editText.setHintTextColor(variant);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            tintTextHandles(editText, accent);
+        }
+    }
+
+    /**
+     * Switch / MaterialSwitch 跟随主题色：选中轨道用主题色，滑块用对比色；
+     * 未选中轨道用容器色、滑块用次要文字色。
+     */
+    public static void applySwitchTheme(SwitchCompat switchView) {
+        if (switchView == null) return;
+        Context context = switchView.getContext();
+        int accent = getAccessibleThemeColor(context);
+        int onAccent = getContrastColor(accent);
+        int variant = getOnSurfaceVariantColor(context);
+        int trackOff = getSurfaceContainerHighColor(context);
+        int[][] states = new int[][]{
+                new int[]{android.R.attr.state_checked},
+                new int[]{}
+        };
+        switchView.setThumbTintList(new ColorStateList(states, new int[]{onAccent, variant}));
+        switchView.setTrackTintList(new ColorStateList(states, new int[]{accent, trackOff}));
+    }
+
+    /** 头像背景标记：ThemeAccentTinter 看到这个 tag 会重刷成当前主题色 */
+    public static final String AVATAR_BG_TAG = "avatar_theme_bg";
+
+    /**
+     * 头像圆形背景跟随主题色。头像矢量本身只保留头/身体/状态点，背景由这里画，
+     * 换主题色后才能跟着变。
+     */
+    public static void applyAvatarBackground(ImageView avatar) {
+        if (avatar == null) return;
+        GradientDrawable background = new GradientDrawable();
+        background.setShape(GradientDrawable.OVAL);
+        background.setColor(getThemeColor());
+        avatar.setBackground(background);
+        avatar.setTag(AVATAR_BG_TAG);
+    }
+
+    /**
+     * 把底部弹窗的 sheet 背景强制刷成当前主题的 surface 色。
+     *
+     * <p>不同页面的 BottomSheetDialog 主题来源可能不同（相机页/普通页），
+     * 只靠遍历静态色不够稳；这里直接改 design_bottom_sheet 的填充色，
+     * 保证所有底部弹窗背景一致。</p>
+     */
+    public static void applyBottomSheetSurface(BottomSheetDialog dialog) {
+        if (dialog == null) return;
+        try {
+            View sheet = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+            if (sheet == null) return;
+            // 只改填充色，保留 Material 底部弹窗自带的顶部圆角形状。
+            // 内容布局不要再铺不透明根背景，否则会盖住圆角。
+            setDialogDrawableFill(sheet.getBackground(),
+                    getSurfaceColor(sheet.getContext()));
+            // 内容根布局可能自己铺了方形背景（历史页面），把 sheet 裁到圆角轮廓，
+            // 保证顶部圆角不会被内容盖住。以后新增弹窗也不用逐个记得改根背景。
+            sheet.setClipToOutline(true);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 把 AlertDialog 的窗口背景强制刷成当前主题的 surface 色。
+     * 保留原有 MaterialShapeDrawable 的圆角/阴影形状，只改填充色。
+     */
+    public static void applyAlertDialogSurface(AlertDialog dialog) {
+        if (dialog == null) return;
+        try {
+            Window window = dialog.getWindow();
+            if (window == null) return;
+            int color = getSurfaceColor(dialog.getContext());
+            View decor = window.getDecorView();
+            if (decor != null) {
+                setDialogDrawableFill(decor.getBackground(), color);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void setDialogDrawableFill(Drawable drawable, int color) {
+        if (drawable == null) return;
+        if (drawable instanceof MaterialShapeDrawable) {
+            ((MaterialShapeDrawable) drawable).setFillColor(ColorStateList.valueOf(color));
+        } else if (drawable instanceof GradientDrawable) {
+            ((GradientDrawable) drawable).setColor(color);
+        } else if (drawable instanceof InsetDrawable) {
+            setDialogDrawableFill(((InsetDrawable) drawable).getDrawable(), color);
+        } else if (drawable instanceof LayerDrawable) {
+            LayerDrawable layer = (LayerDrawable) drawable;
+            for (int i = 0; i < layer.getNumberOfLayers(); i++) {
+                setDialogDrawableFill(layer.getDrawable(i), color);
             }
         }
     }
@@ -447,11 +602,32 @@ public class ThemeManager {
     }
 
     /**
-     * 获取卡片/气泡背景色（90% 底色 + 10% 主题色）
+     * 获取页面背景色：白色/深色底上掺入非常淡的主题色。
+     *
+     * <p>和卡片/弹窗的 {@link #getSurfaceColor(Context)} 分开：页面用更淡的
+     * 5% 左右，卡片/弹窗约 9%，既有主题色又不会变成深色大色块。</p>
+     */
+    public static int getPageBackgroundColor(Context context) {
+        int base = isDarkMode(context) ? 0xFF101315 : 0xFFFFFFFF;
+        return blendColorWithBase(getThemeColor(), base, isDarkMode(context) ? 20 : 14);
+    }
+
+    /**
+     * 获取卡片/气泡/弹窗背景色（白色/深色底 + 很淡的主题色）
      */
     public static int getSurfaceColor(Context context) {
         int base = isDarkMode(context) ? 0xFF181C1F : 0xFFFFFFFF;
-        return blendColorWithBase(getThemeColor(), base, 25);
+        return blendColorWithBase(getThemeColor(), base, isDarkMode(context) ? 28 : 22);
+    }
+
+    /**
+     * 内置浏览器专用背景色：浅色纯白、深色纯黑。
+     *
+     * <p>浏览器要的是网页原色，不跟随应用主题色做调和；标题栏、底部导航栏、
+     * 内容区和 WebView 的默认背景都用这个颜色。</p>
+     */
+    public static int getBrowserBackgroundColor(Context context) {
+        return isDarkMode(context) ? Color.BLACK : Color.WHITE;
     }
 
     /**
@@ -474,7 +650,7 @@ public class ThemeManager {
      */
     public static int getSurfaceContainerColor(Context context) {
         int base = isDarkMode(context) ? 0xFF181C1F : 0xFFFFFFFF;
-        return blendColorWithBase(getThemeColor(), base, 14);
+        return blendColorWithBase(getThemeColor(), base, isDarkMode(context) ? 22 : 16);
     }
 
     /**
@@ -482,14 +658,31 @@ public class ThemeManager {
      */
     public static int getSurfaceContainerHighColor(Context context) {
         int base = isDarkMode(context) ? 0xFF181C1F : 0xFFFFFFFF;
-        return blendColorWithBase(getThemeColor(), base, 24);
+        return blendColorWithBase(getThemeColor(), base, isDarkMode(context) ? 32 : 24);
+    }
+
+    /**
+     * 获取更淡的容器色（低优先级表面）
+     */
+    public static int getSurfaceContainerLowColor(Context context) {
+        int base = isDarkMode(context) ? 0xFF181C1F : 0xFFFFFFFF;
+        return blendColorWithBase(getThemeColor(), base, isDarkMode(context) ? 12 : 8);
+    }
+
+    /**
+     * 获取最高优先级容器色（输入框、菜单等）
+     */
+    public static int getSurfaceContainerHighestColor(Context context) {
+        int base = isDarkMode(context) ? 0xFF181C1F : 0xFFFFFFFF;
+        return blendColorWithBase(getThemeColor(), base, isDarkMode(context) ? 38 : 28);
     }
 
     /**
      * 无参版本，自动适配深色模式
      */
     public static int getSurfaceColor() {
-        return blendColorWithBase(getThemeColor(), getSurfaceBaseColor(), 25);
+        return blendColorWithBase(getThemeColor(), getSurfaceBaseColor(),
+                isDarkTheme() ? 28 : 22);
     }
 
     /**

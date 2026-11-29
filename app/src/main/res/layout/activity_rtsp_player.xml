@@ -10,7 +10,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface">
+    android:background="?android:attr/colorBackground">
 
     <!-- ==================== 输入界面 ==================== -->
     <ScrollView
@@ -18,7 +18,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:fillViewport="true"
-        android:background="?attr/colorSurface">
+        android:background="?android:attr/colorBackground">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -60,6 +60,7 @@
 
             <!-- 地址输入卡片 -->
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/urlCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="20dp"
@@ -123,6 +124,7 @@
                 android:textSize="12sp" />
 
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/protocolCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="28dp"

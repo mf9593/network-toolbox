@@ -133,7 +133,7 @@ public class WifiExportActivity extends AppCompatActivity {
                     new int[]{android.R.attr.state_checked},
                     new int[]{-android.R.attr.state_checked}
             };
-            int[] colors = new int[]{themeColor, 0xFF888888};
+            int[] colors = new int[]{themeColor, ThemeManager.getOnSurfaceVariantColor(holder.itemView.getContext())};
             holder.checkbox.setButtonTintList(new android.content.res.ColorStateList(states, colors));
 
             // 使用选中状态数组，避免依赖视图
@@ -212,7 +212,7 @@ public class WifiExportActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 
@@ -396,7 +396,7 @@ public class WifiExportActivity extends AppCompatActivity {
      * 从底部弹出导出格式选择
      */
     private void showExportDialog(boolean exportAll) {
-        BottomSheetDialog dialog = new BottomSheetDialog(this);
+        BottomSheetDialog dialog = new com.networktool.app.util.ThemedBottomSheetDialog(this);
         View view = LayoutInflater.from(this)
                 .inflate(R.layout.bottomsheet_export_format, null);
         dialog.setContentView(view);

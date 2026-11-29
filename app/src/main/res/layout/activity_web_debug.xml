@@ -6,7 +6,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:fitsSystemWindows="true"
-    android:background="?attr/colorSurface">
+    android:background="?android:attr/colorBackground">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
@@ -37,7 +37,7 @@
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="12dp"
                 android:hint="输入网站链接"
                 style="@style/Widget.Material3.TextInputLayout.OutlinedBox">
 
@@ -51,7 +51,7 @@
 
             </com.google.android.material.textfield.TextInputLayout>
 
-            <!-- 规则输入 -->
+            <!-- 规则输入：和链接输入保持同样的单行高度 -->
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -63,30 +63,34 @@
                     android:id="@+id/ruleEditText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:inputType="textMultiLine"
-                    android:minLines="2"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:singleLine="true"
                     android:textSize="14sp" />
 
             </com.google.android.material.textfield.TextInputLayout>
 
-            <!-- 匹配方法选择 -->
+            <!-- 匹配方法：标题单独一行，选项在下一行 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_marginTop="16dp"
+                android:orientation="vertical">
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="匹配方法："
-                    android:textSize="14sp" />
+                    android:letterSpacing="0.04"
+                    android:text="匹配方法"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
 
                 <com.google.android.material.chip.ChipGroup
                     android:id="@+id/methodChipGroup"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
                     app:singleSelection="true"
                     app:selectionRequired="true">
 

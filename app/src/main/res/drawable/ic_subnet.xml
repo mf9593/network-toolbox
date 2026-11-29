@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 网段筛选图标：一个上层节点连接两个下层节点。
+     使用处由 MaterialButton 的 iconTint 统一染色，不要在布局里写死 tint。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M12,2a3,3 0,1 0,0 6a3,3 0,1 0,0 -6M4,16a3,3 0,1 0,0 6a3,3 0,1 0,0 -6M20,16a3,3 0,1 0,0 6a3,3 0,1 0,0 -6" />
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M10.5,7.5L5.5,16.5M13.5,7.5L18.5,16.5" />
+</vector>

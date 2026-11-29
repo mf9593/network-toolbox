@@ -3,7 +3,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:background="?attr/colorSurface"
+    android:background="?android:attr/colorBackground"
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:fitsSystemWindows="true">
@@ -18,56 +18,30 @@
         app:titleTextColor="?attr/colorOnSurface"
         app:navigationIconTint="?attr/colorOnSurface" />
 
-    <!-- 搜索框 -->
-    <com.google.android.material.card.MaterialCardView
-        android:id="@+id/searchCard"
+    <!-- 搜索框：与 WiFi 数据库/已保存网络统一使用 OutlinedBox 搜索框 -->
+    <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/searchLayout"
+        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_margin="8dp"
-        app:cardCornerRadius="@dimen/card_corner"
-        app:cardElevation="0dp"
-        android:visibility="gone">
+        android:layout_marginStart="@dimen/page_margin"
+        android:layout_marginTop="@dimen/space_2"
+        android:layout_marginEnd="@dimen/page_margin"
+        android:layout_marginBottom="0dp"
+        android:hint="搜索应用名称或包名"
+        app:endIconMode="clear_text"
+        app:startIconDrawable="@drawable/ic_search">
 
-        <LinearLayout
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/searchEditText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:padding="8dp">
+            android:imeOptions="actionSearch"
+            android:inputType="text"
+            android:maxLines="1"
+            android:singleLine="true" />
 
-            <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_marginStart="12dp"
-                android:src="@drawable/ic_search"
-                app:tint="?attr/colorOnSurfaceVariant" />
-
-            <EditText
-                android:id="@+id/searchEditText"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
-                android:background="@android:color/transparent"
-                android:hint="搜索应用名称或包名"
-                android:imeOptions="actionSearch"
-                android:inputType="text"
-                android:maxLines="1"
-                android:textSize="14sp" />
-
-            <ImageButton
-                android:id="@+id/clearSearchButton"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@drawable/ic_close"
-                android:visibility="gone"
-                app:tint="?attr/colorOnSurfaceVariant" />
-
-        </LinearLayout>
-
-    </com.google.android.material.card.MaterialCardView>
+    </com.google.android.material.textfield.TextInputLayout>
 
     <!-- 加载进度 -->
     <ProgressBar
@@ -88,6 +62,7 @@
         android:padding="16dp">
 
         <ProgressBar
+            android:id="@+id/loadingSpinner"
             android:layout_width="24dp"
             android:layout_height="24dp" />
 

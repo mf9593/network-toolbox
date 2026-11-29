@@ -57,7 +57,7 @@ public class AboutActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 
@@ -133,7 +133,7 @@ public class AboutActivity extends AppCompatActivity {
     }
 
     private void showResetDataDialog() {
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("重置数据")
                 .setMessage("将清除以下数据：\n• 用户协议\n• WiFi配置数据\n• 局域网聊天数据库\n• 应用设置\n\n是否继续？")
                 .setPositiveButton("确定", (dialog, which) -> {

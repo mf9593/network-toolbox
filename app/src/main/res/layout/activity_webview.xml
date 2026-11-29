@@ -2,9 +2,10 @@
 <!-- 内置浏览器布局 - VIA风格 -->
 <androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/browserRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface">
+    android:background="?android:attr/colorBackground">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -33,88 +34,103 @@
                 android:src="@drawable/ic_arrow_back"
                 app:tint="?attr/colorOnSurface" />
 
-            <!-- 页面标题 / 网址输入 容器 -->
-            <FrameLayout
-                android:id="@+id/titleContainer"
+            <!-- 地址栏：锁图标在左，标题/网址在中间，刷新在内部右侧 -->
+            <LinearLayout
+                android:id="@+id/addressBar"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginStart="2dp"
+                android:layout_marginEnd="2dp"
                 android:layout_weight="1"
-                android:background="?attr/selectableItemBackground"
-                android:clickable="true"
-                android:focusable="true"
-                android:paddingVertical="4dp">
+                android:background="@drawable/bg_browser_address"
+                android:clipToOutline="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="4dp"
+                android:paddingEnd="2dp">
 
-                <TextView
-                    android:id="@+id/pageTitle"
-                    android:layout_width="match_parent"
-                    android:layout_height="40dp"
-                    android:background="@drawable/bg_browser_address"
-                    android:ellipsize="end"
-                    android:gravity="center_vertical"
-                    android:maxLines="1"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:text="主页"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="14sp" />
+                <!-- 网站安全状态：https 显示锁，http 显示地球图标 -->
+                <ImageView
+                    android:id="@+id/siteIcon"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginEnd="4dp"
+                    android:contentDescription="网站安全状态"
+                    android:src="@drawable/ic_net_protocol"
+                    app:tint="?attr/colorOnSurfaceVariant" />
 
-                <LinearLayout
-                    android:id="@+id/urlInputRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="40dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:visibility="gone">
+                <!-- 页面标题 / 网址输入 -->
+                <FrameLayout
+                    android:id="@+id/titleContainer"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true">
 
-                    <com.google.android.material.card.MaterialCardView
-                        android:layout_width="0dp"
+                    <TextView
+                        android:id="@+id/pageTitle"
+                        android:layout_width="match_parent"
                         android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
-                        app:cardCornerRadius="16dp"
-                        app:cardElevation="0dp">
+                        android:ellipsize="end"
+                        android:gravity="center_vertical"
+                        android:maxLines="1"
+                        android:paddingStart="4dp"
+                        android:paddingEnd="4dp"
+                        android:text="主页"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="14sp" />
+
+                    <FrameLayout
+                        android:id="@+id/urlInputRow"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:visibility="gone">
 
                         <EditText
                             android:id="@+id/urlEditText"
                             android:layout_width="match_parent"
                             android:layout_height="match_parent"
-                            android:layout_marginStart="16dp"
-                            android:layout_marginEnd="8dp"
-                            android:background="@android:color/transparent"
+                            android:background="@null"
                             android:ellipsize="end"
                             android:hint="搜索或输入网址"
                             android:imeOptions="actionGo"
                             android:inputType="textUri"
                             android:maxLines="1"
+                            android:paddingStart="4dp"
+                            android:paddingEnd="4dp"
                             android:textColor="?attr/colorOnSurface"
                             android:textColorHint="?attr/colorOnSurfaceVariant"
                             android:textSize="14sp" />
 
-                    </com.google.android.material.card.MaterialCardView>
+                    </FrameLayout>
 
-                    <ImageButton
-                        android:id="@+id/copyButton"
-                        android:layout_width="36dp"
-                        android:layout_height="36dp"
-                        android:layout_marginStart="4dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="复制当前网址"
-                        android:src="@drawable/ic_copy"
-                        app:tint="?attr/colorOnSurfaceVariant" />
+                </FrameLayout>
 
-                </LinearLayout>
+                <!-- 刷新/停止：地址栏内部右侧 -->
+                <ImageButton
+                    android:id="@+id/refreshButton"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="刷新或停止"
+                    android:src="@drawable/ic_refresh"
+                    app:tint="?attr/colorOnSurfaceVariant" />
 
-            </FrameLayout>
+            </LinearLayout>
 
-            <!-- 刷新/停止按钮 -->
+            <!-- 复制：放在地址栏边框外侧，始终显示 -->
             <ImageButton
-                android:id="@+id/refreshButton"
+                android:id="@+id/copyButton"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="2dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@drawable/ic_refresh"
+                android:contentDescription="复制当前网址"
+                android:src="@drawable/ic_copy"
                 app:tint="?attr/colorOnSurfaceVariant" />
-
 
         </LinearLayout>
 
@@ -133,6 +149,74 @@
             android:progress="0"
             android:progressTint="?attr/colorAccent"
             android:visibility="gone" />
+
+        <!-- 页内查找 -->
+        <LinearLayout
+            android:id="@+id/findBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/colorSurface"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="6dp"
+            android:visibility="gone">
+
+            <EditText
+                android:id="@+id/findEditText"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_browser_address"
+                android:hint="在页面中查找"
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:maxLines="1"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:textColor="?attr/colorOnSurface"
+                android:textColorHint="?attr/colorOnSurfaceVariant"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/findCountText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="0/0"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="12sp" />
+
+            <ImageButton
+                android:id="@+id/findPrevButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="上一个匹配"
+                android:src="@drawable/ic_expand_less"
+                app:tint="?attr/colorOnSurfaceVariant" />
+
+            <ImageButton
+                android:id="@+id/findNextButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="下一个匹配"
+                android:src="@drawable/ic_expand_more"
+                app:tint="?attr/colorOnSurfaceVariant" />
+
+            <ImageButton
+                android:id="@+id/findCloseButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="关闭查找"
+                android:src="@drawable/ic_close"
+                app:tint="?attr/colorOnSurfaceVariant" />
+
+        </LinearLayout>
 
         <!-- WebView容器 -->
         <FrameLayout
@@ -413,6 +497,57 @@
                 android:layout_gravity="center"
                 android:visibility="gone" />
 
+            <!-- 网页加载失败 -->
+            <LinearLayout
+                android:id="@+id/browserErrorView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="?attr/colorSurface"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingStart="32dp"
+                android:paddingEnd="32dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/browserErrorIcon"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:contentDescription="加载失败"
+                    android:src="@drawable/ic_broken_image"
+                    app:tint="?attr/colorOnSurfaceVariant" />
+
+                <TextView
+                    android:id="@+id/browserErrorTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="网页无法打开"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/browserErrorMessage"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text="请检查网络连接后重试"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="13sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/browserErrorRetry"
+                    style="@style/Widget.NetworkTool.Button.TonalButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:text="重试"
+                    app:icon="@drawable/ic_refresh" />
+
+            </LinearLayout>
+
         </FrameLayout>
 
         <!-- 底部工具栏 -->
@@ -462,14 +597,39 @@
                 app:tint="?attr/colorOnSurfaceVariant" />
 
             <!-- 标签页 -->
-            <ImageButton
-                android:id="@+id/tabButton"
+            <FrameLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@drawable/ic_tab"
-                app:tint="?attr/colorOnSurfaceVariant" />
+                android:layout_weight="1">
+
+                <ImageButton
+                    android:id="@+id/tabButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="标签页"
+                    android:src="@drawable/ic_tab"
+                    app:tint="?attr/colorOnSurfaceVariant" />
+
+                <TextView
+                    android:id="@+id/tabCountBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="16dp"
+                    android:layout_gravity="top|end"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginEnd="18dp"
+                    android:background="@drawable/bg_tab_count_badge"
+                    android:gravity="center"
+                    android:minWidth="16dp"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="4dp"
+                    android:text="1"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+            </FrameLayout>
 
             <!-- 菜单 -->
             <ImageButton

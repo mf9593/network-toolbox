@@ -13,7 +13,8 @@ public final class RouterBrandMatcher {
 
     /** 品牌 → 特征关键词（全部小写匹配） */
     private static final String[][] SIGNATURES = {
-            {"TP-Link", "tp-link", "tplink", "tplogin", "tl-wr", "tl-r", "archer"},
+            {"TP-Link", "tp-link", "tplink", "tplogin", "tl-wr", "tl-wd", "tl-wa",
+                    "tl-mr", "tl-er", "tl-r", "archer"},
             {"水星路由", "mercury", "melogin", "水星"},
             {"FAST迅捷", "falogin", "迅捷"},
             {"小米路由", "miwifi", "xiaomi", "小米", "redmi"},

@@ -224,7 +224,7 @@ public class WirelessFragment extends Fragment implements WifiConnector.Callback
      * 原来用的是系统 {@link android.widget.PopupMenu}，样式和设备页对不上，选项也没有任何解释。
      */
     private void showStandardFilterSheet() {
-        BottomSheetDialog dialog = new BottomSheetDialog(requireContext());
+        BottomSheetDialog dialog = new com.networktool.app.util.ThemedBottomSheetDialog(requireContext());
         View view = LayoutInflater.from(requireContext())
                 .inflate(R.layout.dialog_scan_filter, null);
         dialog.setContentView(view);
@@ -921,7 +921,7 @@ public class WirelessFragment extends Fragment implements WifiConnector.Callback
 
     private void showLocationDialog(WifiInfoModel wifi) {
         if (!isAdded()) return;
-        new MaterialAlertDialogBuilder(requireContext())
+        new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
                 .setTitle("需要开启系统定位")
                 .setMessage("WiFi 扫描和部分机型的连接功能依赖系统“位置信息”开关。\n\n"
                         + "部分手机还需要在定位设置中开启“WiFi 扫描”。开启后返回重试即可。")
@@ -975,7 +975,7 @@ public class WirelessFragment extends Fragment implements WifiConnector.Callback
             return;
         }
 
-        BottomSheetDialog dialog = new BottomSheetDialog(requireContext());
+        BottomSheetDialog dialog = new com.networktool.app.util.ThemedBottomSheetDialog(requireContext());
         View view = LayoutInflater.from(requireContext())
                 .inflate(R.layout.bottomsheet_wifi_connect, null);
         dialog.setContentView(view);
@@ -1164,7 +1164,7 @@ public class WirelessFragment extends Fragment implements WifiConnector.Callback
     /** 连接失败底部弹窗：展示原因、权限诊断，并提供跳转入口 */
     private void showWifiFailSheet(String reason) {
         try {
-            BottomSheetDialog dialog = new BottomSheetDialog(requireContext());
+            BottomSheetDialog dialog = new com.networktool.app.util.ThemedBottomSheetDialog(requireContext());
             View view = LayoutInflater.from(requireContext())
                     .inflate(R.layout.bottomsheet_wifi_fail, null);
             dialog.setContentView(view);
@@ -1235,7 +1235,7 @@ public class WirelessFragment extends Fragment implements WifiConnector.Callback
     }
 
     private void showWifiDetailsDialog(WifiInfoModel wifi, List<String> passwords) {
-        BottomSheetDialog dialog = new BottomSheetDialog(requireContext());
+        BottomSheetDialog dialog = new com.networktool.app.util.ThemedBottomSheetDialog(requireContext());
         View view = LayoutInflater.from(requireContext())
                 .inflate(R.layout.bottomsheet_wifi_details, null);
         dialog.setContentView(view);

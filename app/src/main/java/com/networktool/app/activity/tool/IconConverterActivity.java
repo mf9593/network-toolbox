@@ -176,7 +176,7 @@ public class IconConverterActivity extends AppCompatActivity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
             getWindow().setDecorFitsSystemWindows(false);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP)
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
     }
 
     private void setupListeners() {
@@ -311,7 +311,7 @@ public class IconConverterActivity extends AppCompatActivity {
     private void showResolutionPicker(Runnable onSelected) {
         String[] labels = {"128×128", "256×256", "512×512", "1024×1024", "2048×2048"};
         int[][] sizes = {{128,128}, {256,256}, {512,512}, {1024,1024}, {2048,2048}};
-        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this);
+        com.networktool.app.util.ThemedAlertDialogBuilder b = new com.networktool.app.util.ThemedAlertDialogBuilder(this);
         b.setTitle("选择导出分辨率");
         b.setItems(labels, (dialog, which) -> {
             pendingExportWidth = sizes[which][0];

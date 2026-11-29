@@ -17,6 +17,7 @@
     <color name="colorSurfaceContainer">#20262A</color>
     <color name="colorSurfaceContainerLow">#161A1D</color>
     <color name="colorSurfaceContainerHigh">#2A3034</color>
+    <color name="colorSurfaceContainerHighest">#343B40</color>
     <color name="colorOnSurface">#E6E9EC</color>
     <color name="colorOnBackground">#E6E9EC</color>
 

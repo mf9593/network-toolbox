@@ -128,7 +128,7 @@ public class SavedNetworkActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 
@@ -445,7 +445,7 @@ public class SavedNetworkActivity extends AppCompatActivity {
      */
     private void showShizukuSheet() {
         try {
-            BottomSheetDialog dialog = new BottomSheetDialog(this);
+            BottomSheetDialog dialog = new com.networktool.app.util.ThemedBottomSheetDialog(this);
             View content = getLayoutInflater()
                     .inflate(R.layout.bottomsheet_shizuku_auth, null);
             dialog.setContentView(content);

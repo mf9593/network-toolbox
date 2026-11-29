@@ -108,7 +108,7 @@ public class PortScanActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 

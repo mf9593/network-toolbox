@@ -20,6 +20,10 @@
         <item name="colorOnSurface">@color/colorOnSurface</item>
         <item name="colorOnBackground">@color/colorOnBackground</item>
         <item name="colorSurfaceVariant">@color/colorSurfaceContainer</item>
+        <item name="colorSurfaceContainer">@color/colorSurfaceContainer</item>
+        <item name="colorSurfaceContainerLow">@color/colorSurfaceContainerLow</item>
+        <item name="colorSurfaceContainerHigh">@color/colorSurfaceContainerHigh</item>
+        <item name="colorSurfaceContainerHighest">@color/colorSurfaceContainerHighest</item>
         <item name="colorOnSurfaceVariant">@color/textSecondary</item>
 
         <!-- 边框/分割线 -->
@@ -41,6 +45,8 @@
         <!-- Action Bar 样式 -->
         <item name="toolbarStyle">@style/Widget.NetworkTool.Toolbar</item>
         <item name="materialButtonStyle">@style/Widget.NetworkTool.Button</item>
+        <!-- 底部弹窗统一表面色，避免 Material3 默认浅紫灰 -->
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.NetworkTool.BottomSheetDialog</item>
     </style>
 
     <!-- Toolbar 样式 -->

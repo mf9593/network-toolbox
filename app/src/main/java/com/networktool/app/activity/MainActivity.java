@@ -111,7 +111,7 @@ public class MainActivity extends AppCompatActivity {
         chatManager.setRoomInviteListener((inviterName, roomCode, roomName) -> {
             if (isFinishing() || isDestroyed()) return;
             String displayName = (roomName != null && !roomName.isEmpty()) ? roomName : ("房间 " + roomCode);
-            new MaterialAlertDialogBuilder(this)
+            new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                     .setTitle("房间邀请")
                     .setMessage((inviterName != null ? inviterName : "好友") + " 邀请你加入 " + displayName)
                     .setPositiveButton("加入", (dialog, which) -> {
@@ -178,6 +178,13 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPageSelected(int position) {
                 bottomNavigationView.getMenu().getItem(position).setChecked(true);
+                // ViewPager2 的 Fragment 可能是滑到这一页才创建，无法保证
+                // Activity.onResume 时已经在视图树里，这里补一次主题背景遍历。
+                View decor = getWindow() == null ? null : getWindow().getDecorView();
+                if (decor != null) {
+                    decor.postDelayed(() ->
+                            com.networktool.app.util.ThemeAccentTinter.apply(decor), 120);
+                }
             }
         });
     }

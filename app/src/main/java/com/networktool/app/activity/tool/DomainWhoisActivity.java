@@ -127,6 +127,9 @@ public class DomainWhoisActivity extends AppCompatActivity {
         domainEditText = findViewById(R.id.domainEditText);
         queryButton = findViewById(R.id.queryButton);
         resultTextView = findViewById(R.id.resultTextView);
+        // 允许长按选择任意文本并复制
+        resultTextView.setTextIsSelectable(true);
+        resultTextView.setLongClickable(true);
     }
 
     private void setupToolbar() {
@@ -148,7 +151,7 @@ public class DomainWhoisActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 

@@ -51,6 +51,17 @@ public final class RtspBrandCatalog {
             String cn = CN_NAMES.get(name);
             return cn == null ? name : name + "（" + cn + "）";
         }
+
+        /**
+         * 设备标题 / 标签用的简短名称：有可靠中文名时用中文，没有则保持英文原名。
+         *
+         * <p>设备扫描结果和 RTSP 品牌表必须对得上，不能一边叫「安佳威视」、
+         * 一边叫「iCamera」。没有中文名的品牌宁可显示英文，也不硬翻。</p>
+         */
+        public String shortName() {
+            String cn = CN_NAMES.get(name);
+            return cn == null ? name : cn;
+        }
     }
 
     private static final List<Brand> BRANDS = new ArrayList<>();
@@ -102,6 +113,7 @@ public final class RtspBrandCatalog {
     static {
         add(new Brand("360Eye", 554, null,
                 new Stream("主码流（高清）", "rtsp://{user}:{pass}@{host}:{port}/live/ch00_0"),
+                new Stream("备用路径（通道 0）", "rtsp://{user}:{pass}@{host}:{port}/cam/realmonitor?channel=0&subtype=1"),
                 new Stream("子码流（低分辨率）", "rtsp://{user}:{pass}@{host}:{port}/cam/realmonitor?channel={ch}&subtype=1")));
         add(new Brand("7Links", 554, null,
                 new Stream("主码流（高清）", "rtsp://{user}:{pass}@{host}:{port}/live/ch0"),
@@ -364,7 +376,8 @@ public final class RtspBrandCatalog {
                 new Stream("主码流（高清）", "rtsp://{user}:{pass}@{host}:{port}/videoMain"),
                 new Stream("子码流（低分辨率）", "rtsp://{user}:{pass}@{host}:{port}/videoSub")));
         add(new Brand("Intelbras", 554, null,
-                new Stream("子码流（低分辨率）", "rtsp://{host}:{port}/cam/realmonitor?channel={ch}&subtype=0"),
+                new Stream("主码流（高清）", "rtsp://{host}:{port}/cam/realmonitor?channel={ch}&subtype=0"),
+                new Stream("备用路径（通道 4）", "rtsp://{host}:{port}/cam/realmonitor?channel=4&subtype=0"),
                 new Stream("子码流（低分辨率）", "rtsp://{host}:{port}/user={user}_password={pass}_channel={ch}_stream=1.sdp")));
         add(new Brand("IPCC", 554, null,
                 new Stream("主码流（高清）", "rtsp://{user}:{pass}@{host}:{port}/11"),
@@ -472,8 +485,8 @@ public final class RtspBrandCatalog {
                 new Stream("备用路径", "rtsp://{host}:{port}/0"),
                 new Stream("备用路径", "rtsp://{host}:{port}/Streaming/Channels/{ch}01")));
         add(new Brand("NVT", 554, null,
-                new Stream("子码流（低分辨率）", "rtsp://{host}:{port}/user={user}_password={pass}_channel={ch}_stream=1.sdp"),
                 new Stream("主码流（高清）", "rtsp://{host}:{port}/user={user}_password={pass}_channel={ch}_stream=0.sdp"),
+                new Stream("备用路径（通道 0）", "rtsp://{host}:{port}/user={user}_password={pass}_channel=0_stream=1.sdp"),
                 new Stream("备用路径", "rtsp://{host}:{port}/")));
         add(new Brand("Optimus", 554, null,
                 new Stream("主码流（高清）", "rtsp://{host}:{port}/user={user}&password={pass}&channel={ch}&stream=0.sdp?")));
@@ -659,6 +672,17 @@ public final class RtspBrandCatalog {
             if (name.equals(b.name)) return b;
         }
         return null;
+    }
+
+    /**
+     * 取品牌的简短显示名：有可靠中文名用中文，没有则返回英文原名。
+     *
+     * <p>找不到该品牌时原样返回传入值，方便调用方把扫描特征直接映射成
+     * 品牌表里的标准名称；映射不到也不会被改写成别的名字。</p>
+     */
+    public static String shortNameOf(String name) {
+        Brand brand = find(name);
+        return brand == null ? name : brand.shortName();
     }
 
     /** 名称模糊匹配（英文名或中文名都能命中），供搜索用 */

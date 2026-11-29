@@ -183,7 +183,8 @@ public class LanScanManager {
         for (DeviceInfo device : snapshot) {
             signature.append(device.getIp()).append('#')
                     .append(device.getTitle()).append('#')
-                    .append(device.getDescription()).append(';');
+                    .append(device.getDescription()).append('#')
+                    .append(device.getWebHost()).append(';');
         }
         cachedDevices = snapshot;
         // 先通知：设备页边扫边加设备，主页要立刻跟着变；
@@ -211,6 +212,7 @@ public class LanScanManager {
                 item.put("title", device.getTitle());
                 item.put("desc", device.getDescription());
                 item.put("icon", device.getIconType());
+                item.put("webHost", device.getWebHost());
                 array.put(item);
             }
             context.getSharedPreferences(PREF_SCAN_CACHE, Context.MODE_PRIVATE)
@@ -235,6 +237,7 @@ public class LanScanManager {
                 device.setTitle(item.optString("title"));
                 device.setDescription(item.optString("desc"));
                 device.setIconType(item.optInt("icon"));
+                device.setWebHost(item.optString("webHost"));
                 list.add(device);
             }
         } catch (Exception ignored) {
@@ -469,32 +472,12 @@ public class LanScanManager {
     }
 
     /**
-     * 加载路由器列表
+     * 加载路由器列表（用户配置优先，没有配置时用 assets 默认值）。
      */
     private void loadRouterList() {
-        try {
-            android.content.res.AssetManager assetManager = context.getAssets();
-            java.io.InputStream is = assetManager.open("routerList.json");
-            java.io.BufferedReader reader = new java.io.BufferedReader(new InputStreamReader(is));
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) {
-                sb.append(line);
-            }
-            reader.close();
-            is.close();
-            
-            org.json.JSONObject jsonObject = new org.json.JSONObject(sb.toString());
-            org.json.JSONArray array = jsonObject.getJSONArray("routers");
-            for (int i = 0; i < array.length(); i++) {
-                org.json.JSONObject obj = array.getJSONObject(i);
-                routerList.add(new RouterInfo(
-                    obj.getString("brand"),
-                    obj.getString("link")
-                ));
-            }
-        } catch (Exception e) {
-            android.util.Log.w(TAG, "加载路由器列表失败: " + e.getMessage());
+        routerList.clear();
+        for (RouterDomainStore.Entry entry : RouterDomainStore.load(context)) {
+            routerList.add(new RouterInfo(entry.brand, entry.link));
         }
     }
     
@@ -621,10 +604,12 @@ public class LanScanManager {
             sleep(batchDelay);
         }
 
-        // 路由器后台扫描（安静模式跳过）
-        if (isScanning && !routerList.isEmpty() && !scanMode.equals(MODE_QUIET)) {
+        // 路由器后台扫描：主动模式解析域名 + 探测 80/443；安静模式只做 DNS
+        // 解析和内网过滤，不发 HTTP；被动模式在上面的 return 已经跳过。
+        if (isScanning && !routerList.isEmpty()) {
             reportProgress("扫描路由器后台...", 0, routerList.size());
-            safeRun(() -> scanRouterBackends());
+            boolean probeHttp = !scanMode.equals(MODE_QUIET);
+            safeRun(() -> scanRouterBackends(probeHttp));
             sleep(batchDelay);
         }
 
@@ -865,13 +850,34 @@ public class LanScanManager {
      * @return String[2] {title, server} 或 null（端口不可达）
      */
     private String[] httpFetchTitle(String ip, int port) {
+        return httpFetchTitle(ip, port, null);
+    }
+
+    /**
+     * HTTP 获取网页标题，可指定 {@code Host} 头。
+     *
+     * <p>路由器域名解析到内网 IP 后，用 {@code Host: melogin.cn} 访问该 IP，
+     * 路由器会按虚拟主机返回对应品牌的管理页；这就是绕过 DNS 污染识别品牌的方式。</p>
+     *
+     * @param hostHeader 需要伪装的 Host（域名）；null 表示按 IP 访问
+     */
+    private String[] httpFetchTitle(String ip, int port, String hostHeader) {
         OkHttpClient client = null;
         try {
             OkHttpClient.Builder builder = new OkHttpClient.Builder()
                     .connectTimeout(1, TimeUnit.SECONDS)
                     .readTimeout(1, TimeUnit.SECONDS)
                     .followRedirects(true)
-                    .followSslRedirects(true);
+                    .followSslRedirects(true)
+                    // 只允许解析到内网地址：域名被污染时，重定向到公网会在 DNS
+                    // 解析阶段直接失败，不会把请求带到外部网站。
+                    .dns(hostname -> {
+                        List<InetAddress> addresses = resolvePrivateAddresses(hostname);
+                        if (addresses.isEmpty()) {
+                            throw new java.net.UnknownHostException("非内网域名: " + hostname);
+                        }
+                        return addresses;
+                    });
             // 局域网 HTTPS 使用宽松 SSL（自签名证书常见）
             if (port == 443) {
                 try {
@@ -889,9 +895,14 @@ public class LanScanManager {
                 } catch (Exception ignored) {}
             }
             client = builder.build();
-            Request request = new Request.Builder()
-                    .url((port == 443 ? "https" : "http") + "://" + ip + ":" + port)
-                    .build();
+            Request.Builder requestBuilder = new Request.Builder()
+                    .url((port == 443 ? "https" : "http") + "://" + ip + ":" + port);
+            if (hostHeader != null && !hostHeader.isEmpty()) {
+                // OkHttp 的 BridgeInterceptor 只在没有 Host 时才按 URL 生成，
+                // 这里显式指定后可以访问路由器按域名区分的后台页面。
+                requestBuilder.header("Host", hostHeader);
+            }
+            Request request = requestBuilder.build();
             try (Response response = client.newCall(request).execute()) {
                 if (response.body() == null) return null;
                 byte[] bodyBytes = response.body().bytes();
@@ -1706,38 +1717,51 @@ public class LanScanManager {
         return null;
     }
 
+    /**
+     * 把扫描特征映射到 RTSP 品牌表里的标准名称。
+     *
+     * <p>设备页和 RTSP 地址生成器必须能一一对应：品牌表里有可靠中文名就用中文，
+     * 没有就保留英文原名（例如 iCamera），不能另造一个「安佳威视设备」。</p>
+     */
+    private static String cameraBrandLabel(String catalogName, String fallback) {
+        RtspBrandCatalog.Brand brand = RtspBrandCatalog.find(catalogName);
+        if (brand == null) return fallback;
+        return brand.shortName();
+    }
+
     /** 用页面特征串判断 Web 管理界面属于哪家设备（命中就返回可读名称） */
     private String detectWebUiBrand(String content) {
         if (content == null || content.isEmpty()) return null;
         String lower = content.toLowerCase(java.util.Locale.ROOT);
         String[][] signatures = {
-                {"hikvision", "海康威视设备"},
-                {"dahua", "大华设备"},
+                {"hikvision", cameraBrandLabel("Hikvision", "海康威视设备")},
+                {"dahua", cameraBrandLabel("Dahua", "大华设备")},
                 {"seetong", "天视通设备"},
-                {"xmeye", "雄迈(XMEye)设备"},
+                {"xmeye", cameraBrandLabel("XMEye / Xiongmai", "雄迈(XMEye)设备")},
                 {"tplink", "TP-LINK 设备"},
                 {"tplogin", "TP-LINK 设备"},
                 {"miwifi", "小米路由"},
                 {"huawei", "华为设备"},
                 {"ruijie", "锐捷设备"},
-                {"hik", "海康威视设备"},
-                {"uniview", "宇视设备"},
+                {"hik", cameraBrandLabel("Hikvision", "海康威视设备")},
+                {"uniview", cameraBrandLabel("Uniview (UNV)", "宇视设备")},
                 {"synology", "群晖 NAS"},
                 {"qnap", "QNAP NAS"},
                 {"openwrt", "OpenWrt 路由"},
                 {"luci", "OpenWrt 路由"},
                 {"asus", "华硕路由"},
                 {"netgear", "网件设备"},
-                {"vstarcam", "威视达康设备"},
+                {"vstarcam", cameraBrandLabel("Vstarcam", "威视达康设备")},
                 {"v380", "V380 摄像头"},
                 // 这几个品牌的登录页 <title> 是空的，靠页面里的插件名 / 官网域名辨认：
                 // 天地伟业页面引用 conf/conf.js（内容 theme:"tiandy"）和 Swallow.exe 插件
-                {"swallow.exe", "天地伟业设备"},
-                {"tiandy", "天地伟业设备"},
-                // 安佳威视的插件下载地址指向 www.icamra.com
-                {"icamra", "安佳威视设备"},
+                {"swallow.exe", cameraBrandLabel("Tiandy", "天地伟业设备")},
+                {"tiandy", cameraBrandLabel("Tiandy", "天地伟业设备")},
+                // iCamera 的插件下载地址指向 www.icamra.com；没有可靠中文名，
+                // 设备标题统一用英文 iCamera，和 RTSP 品牌表保持一一对应。
+                {"icamra", cameraBrandLabel("iCamera", "iCamera")},
                 // 中维世纪用 <title data-i18n-l="jovision">，标题文本由前端 i18n 填充
-                {"jovision", "中维世纪设备"},
+                {"jovision", cameraBrandLabel("Jovision", "中维世纪设备")},
                 // 电信/联通光猫、智能网关常见首页：标题为空，靠这些特征串辨认
                 {"version_switch.gch", "天翼网关（光猫）"},
                 {"registercountrycode", "天翼网关（光猫）"},
@@ -2762,18 +2786,23 @@ public class LanScanManager {
     }
     
     /**
-     * 扫描路由器后台地址
-     * 各路由器试自己的hostname（路由器本地DNS拦截），网关单独做HTTP标题匹配
+     * 扫描路由器后台地址。
+     *
+     * <p>域名列表来自 {@code assets/routerList.json}。每个域名先做 DNS 解析，
+     * 只保留内网地址（DNS 被污染 / 开了 Private DNS 时解析到的公网地址直接丢弃，
+     * 不建立任何 TCP 连接）；拿到内网 IP 后才探测 80/443。</p>
+     *
+     * @param probeHttp true=主动模式，抓 HTTP 标题；false=安静模式，只做 DNS
      */
-    private void scanRouterBackends() {
-        if (gateway == null || routerList.isEmpty() || !isScanning) return;
-        
+    private void scanRouterBackends(boolean probeHttp) {
+        if (routerList.isEmpty() || !isScanning) return;
+
         int total = routerList.size();
         int concurrency = Math.min(10, total);
         final Semaphore semaphore = new Semaphore(concurrency);
         final AtomicInteger progress = new AtomicInteger(0);
         final CountDownLatch latch = new CountDownLatch(total);
-        
+
         for (RouterInfo router : routerList) {
             if (!isScanning) {
                 for (int i = 0; i < latch.getCount(); i++) latch.countDown();
@@ -2787,7 +2816,7 @@ public class LanScanManager {
             }
             executorService.execute(() -> {
                 try {
-                    if (isScanning) tryRouterConnect(router);
+                    if (isScanning) tryRouterConnect(router, probeHttp);
                 } catch (Exception e) {
                     android.util.Log.d(TAG, "路由器扫描失败: " + router.link);
                 } finally {
@@ -2806,11 +2835,11 @@ public class LanScanManager {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        
-        // 最后单独扫网关，取 HTTP 标题匹配品牌。
+
+        // 最后单独扫网关，取 HTTP 标题匹配品牌（安静模式不发 HTTP）。
         // 注意：网关通常早已被 ARP/NetBIOS 发现，这里不能因为“已存在”就跳过，
         // 否则路由器品牌永远盖不过 NetBIOS 名称。
-        if (isScanning && gateway != null) {
+        if (probeHttp && isScanning && gateway != null) {
             httpExecutor.execute(() -> {
                 if (!isScanning) return;
 
@@ -2867,7 +2896,7 @@ public class LanScanManager {
     private void exposeRouterBrand(final String gateway, final String brand) {
         if (gateway == null || brand == null || brand.isEmpty()) return;
         RuntimeLogStore.record(brand, gateway, "品牌识别",
-                "路由器登录页特征匹配 → " + brand);
+                "路由器品牌识别 → " + brand);
         mainHandler.post(() -> {
             for (DeviceInfo device : deviceList) {
                 if (gateway.equals(device.getIp())) {
@@ -2883,35 +2912,102 @@ public class LanScanManager {
     }
 
     /**
-     * 尝试通过主机名连接路由器（路由器本地DNS拦截，无需外网）
+     * 尝试通过主机名找到路由器，只接受内网解析结果。
+     *
+     * <p>先 {@link InetAddress#getAllByName(String)} 拿全部地址并过滤公网，
+     * 再对私网 IP 探测端口；这样即使 DNS 被污染、域名解析到外部网站，
+     * 也不会向公网发起 TCP/HTTP 连接。</p>
+     *
+     * @param probeHttp true=继续探测 80/443 并抓标题；false=只登记 DNS 命中的设备
      */
-    private void tryRouterConnect(RouterInfo router) {
-        int[] ports = {80, 443};
-        for (int port : ports) {
+    private void tryRouterConnect(RouterInfo router, boolean probeHttp) {
+        if (router == null || router.link == null || router.link.isEmpty()) return;
+        List<String> privateIps = resolvePrivateIps(router.link);
+        if (privateIps.isEmpty()) return;
+        // 同一域名可能同时解析出多个 IPv4 / IPv6（含 fe80 链路本地）。
+        // 以前只取一个，导致「tplogin.cn 解析到多个地址时只显示一台」；
+        // 现在每个私网地址都登记一台设备，去重后逐个探测。
+        java.util.LinkedHashSet<String> uniqueIps = new java.util.LinkedHashSet<>(privateIps);
+        for (String ip : uniqueIps) {
             if (!isScanning) return;
-            try (Socket socket = new Socket()) {
-                socket.connect(new InetSocketAddress(router.link, port), 500);
-                String ip = socket.getInetAddress().getHostAddress();
-                if (ip != null && isPrivateIP(ip)) {
-                    RuntimeLogStore.record(RuntimeLogStore.P_ROUTER, ip, "域名命中",
-                            router.brand + " | " + router.link + " | 端口 " + port);
-                    addDeviceWithPriority(ip, router.brand, router.link,
-                            DeviceInfo.ICON_ROUTER, PRIORITY_ROUTER);
-                    String finalIp = ip;
-                    String finalUrl = router.link;
-                    httpExecutor.execute(() -> {
-                        String[] res = httpFetchTitle(finalIp, port);
-                        if (res != null) {
-                            String title = res[0];
-                            if (title == null || title.isEmpty()) title = "HTTP服务";
-                            addDeviceWithPriority(finalIp, title, finalUrl, DeviceInfo.ICON_HTTP, PRIORITY_HTTP);
-                        }
-                    });
-                    return;
-                }
-            } catch (Exception e) {
+            RuntimeLogStore.record(RuntimeLogStore.P_ROUTER, ip, "域名命中",
+                    router.brand + " | " + router.link + " | 内网解析");
+            addDeviceWithPriority(ip, router.brand, "http://" + router.link,
+                    DeviceInfo.ICON_ROUTER, PRIORITY_ROUTER, null, null, router.link);
+            // 域名命中本身就是一次品牌识别。即使后面网关 HTTP 标题把标题改成
+            // 「TL-WDR5620」这类型号，也要把「TP-Link」保留成品牌标签，不能丢。
+            exposeRouterBrand(ip, router.brand);
+            // 安静模式只做 DNS 发现，不探测 HTTP；IPv6 地址暂不做 HTTP 标题，
+            // 避免 URL 里的方括号/scope 处理出错（品牌已经由 DNS 命中登记）。
+            if (!probeHttp || ip.indexOf(':') >= 0) continue;
+            for (int port : new int[]{80, 443}) {
+                if (!isScanning) return;
+                if (!isPortOpen(ip, port, 500)) continue;
+                final String finalIp = ip;
+                final int finalPort = port;
+                final String finalLink = router.link;
+                httpExecutor.execute(() -> {
+                    if (!isScanning) return;
+                    String[] res = httpFetchTitle(finalIp, finalPort, finalLink);
+                    if (res != null) {
+                        String title = res[0];
+                        if (title == null || title.isEmpty()) title = "HTTP服务";
+                        RuntimeLogStore.record(RuntimeLogStore.P_ROUTER, finalIp,
+                                "HTTP 标题", finalLink + " → " + title);
+                        addDeviceWithPriority(finalIp, title, "http://" + finalLink,
+                                DeviceInfo.ICON_HTTP, PRIORITY_HTTP, null, finalPort);
+                    }
+                });
+                break;
             }
         }
+    }
+
+    /**
+     * 解析域名并只返回内网地址。
+     *
+     * <p>DNS 被污染或开启 Private DNS 时，路由器域名可能解析到公网网站。
+     * 这里在建立 Socket 前就把公网地址全部丢掉，保证扫描只发生在内网。</p>
+     */
+    private List<String> resolvePrivateIps(String host) {
+        List<String> result = new ArrayList<>();
+        for (InetAddress address : resolvePrivateAddresses(host)) {
+            String ip = address.getHostAddress();
+            if (ip == null || ip.isEmpty()) continue;
+            // IPv4-mapped IPv6 与同一个 IPv4 是同一台设备，归一到 IPv4 再去重
+            if (ip.startsWith("::ffff:")) {
+                ip = ip.substring("::ffff:".length());
+            }
+            // IPv6 链路本地地址可能带 %wlan0 scope，设备列表里只保留地址本体
+            int scope = ip.indexOf('%');
+            if (scope > 0) ip = ip.substring(0, scope);
+            result.add(ip);
+        }
+        return result;
+    }
+
+    /** 解析域名并只返回内网 {@link InetAddress}（公网地址直接丢弃）。 */
+    private List<InetAddress> resolvePrivateAddresses(String host) {
+        List<InetAddress> result = new ArrayList<>();
+        try {
+            InetAddress[] addresses = InetAddress.getAllByName(host);
+            if (addresses == null) return result;
+            for (InetAddress address : addresses) {
+                if (address == null) continue;
+                String ip = address.getHostAddress();
+                if (ip == null || ip.isEmpty()) continue;
+                String normalized = ip;
+                if (normalized.startsWith("::ffff:")) {
+                    normalized = normalized.substring("::ffff:".length());
+                }
+                if (isPrivateIP(normalized)) {
+                    result.add(address);
+                }
+            }
+        } catch (Exception e) {
+            android.util.Log.d(TAG, "路由器域名解析失败: " + host + " " + e.getMessage());
+        }
+        return result;
     }
     
     // ==================== 辅助方法 ====================
@@ -2944,6 +3040,17 @@ public class LanScanManager {
      */
     private void addDeviceWithPriority(String ip, String title, String description,
                                        int iconType, int priority, String mac, Integer port) {
+        addDeviceWithPriority(ip, title, description, iconType, priority, mac, port, null);
+    }
+
+    /**
+     * 带端口和路由器域名的设备登记。
+     *
+     * @param webHost 路由器后台域名（如 tplogin.cn）；普通 HTTP/SSDP 设备传 null
+     */
+    private void addDeviceWithPriority(String ip, String title, String description,
+                                       int iconType, int priority, String mac, Integer port,
+                                       String webHost) {
         if (ip == null || ip.isEmpty()) return;
         
         final String finalIp = ip;
@@ -2952,6 +3059,7 @@ public class LanScanManager {
         final int finalIconType = iconType;
         final String finalMac = mac;
         final Integer finalPort = port;
+        final String finalWebHost = webHost;
         final String protocolLabel = PROTOCOL_LABELS.getOrDefault(priority, "未知协议");
         // 用用户配置的排序权重代替固定数字：越小越优先，决定最终显示哪个名称
         final int finalPriority = protocolRanks.getOrDefault(protocolLabel, priority + 100);
@@ -2967,6 +3075,10 @@ public class LanScanManager {
                     }
                     if (finalPort != null) {
                         device.addPort(finalPort);
+                    }
+                    if (finalWebHost != null && !finalWebHost.isEmpty()
+                            && (device.getWebHost() == null || device.getWebHost().isEmpty())) {
+                        device.setWebHost(finalWebHost);
                     }
                     Integer currentPriority = devicePriorities.get(finalIp);
                     // 设备页直接设置过标题时（例如路由器品牌），以 titleSource 的优先级为准
@@ -3008,6 +3120,9 @@ public class LanScanManager {
             device.setIconType(finalIconType);
             device.setDiscoveryPriority(finalPriority);
             if (finalDesc != null) device.setDescription(finalDesc);
+            if (finalWebHost != null && !finalWebHost.isEmpty()) {
+                device.setWebHost(finalWebHost);
+            }
             if (finalMac != null && !finalMac.isEmpty()) {
                 device.setMacAddress(finalMac);
             }
@@ -3031,13 +3146,18 @@ public class LanScanManager {
     
     private boolean isPrivateIP(String ipStr) {
         if (ipStr == null || ipStr.isEmpty()) return false;
-        // IPv4 私有地址
-        if (ipStr.startsWith("10.") ||
-            ipStr.startsWith("192.168.") ||
-            ipStr.matches("^172\\.(1[6-9]|2[0-9]|3[0-1])\\..*")) return true;
-        // IPv6 链路本地地址 (fe80::/10)
-        if (ipStr.toLowerCase(java.util.Locale.US).startsWith("fe80")) return true;
-        return false;
+        String ip = ipStr;
+        if (ip.startsWith("::ffff:")) ip = ip.substring("::ffff:".length());
+        // IPv4 私有地址 / 链路本地
+        if (ip.startsWith("10.") ||
+            ip.startsWith("192.168.") ||
+            ip.startsWith("169.254.") ||
+            ip.matches("^172\\.(1[6-9]|2[0-9]|3[0-1])\\..*")) return true;
+        // IPv6 唯一本地地址 fc00::/7、链路本地 fe80::/10（fe80~febf）
+        String lower = ip.toLowerCase(java.util.Locale.US);
+        return lower.startsWith("fc") || lower.startsWith("fd")
+                || lower.startsWith("fe8") || lower.startsWith("fe9")
+                || lower.startsWith("fea") || lower.startsWith("feb");
     }
     
     private String extractHeaderValue(String response, String headerName) {

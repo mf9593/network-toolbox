@@ -137,7 +137,7 @@ public class SettingsFragment extends Fragment implements SettingAdapter.OnSetti
         String[] labels = {"内置浏览器", "默认浏览器"};
         String[] values = {UrlOpenHelper.MODE_INTERNAL, UrlOpenHelper.MODE_EXTERNAL};
         int checked = UrlOpenHelper.MODE_EXTERNAL.equals(current) ? 1 : 0;
-        new MaterialAlertDialogBuilder(requireContext())
+        new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
                 .setTitle("网址跳转方式")
                 .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                     UrlOpenHelper.setMode(requireContext(), values[which]);
@@ -162,7 +162,7 @@ public class SettingsFragment extends Fragment implements SettingAdapter.OnSetti
     private void onThemeMode(SettingItem setting) {
         int current = ThemeManager.getThemeMode();
         String[] modes = {"跟随系统", "浅色", "深色"};
-        new MaterialAlertDialogBuilder(requireContext())
+        new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
                 .setTitle("深色模式")
                 .setSingleChoiceItems(modes, current, (dialog, which) -> {
                     dialog.dismiss();
@@ -183,7 +183,7 @@ public class SettingsFragment extends Fragment implements SettingAdapter.OnSetti
     private void onCheckUpdate(SettingItem setting) {
         if (!isAdded()) return;
         if (!UpdateChecker.isConfigured()) {
-            new MaterialAlertDialogBuilder(requireContext())
+            new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
                     .setTitle("尚未配置更新仓库")
                     .setMessage("当前 APK 还没有填写 GitHub 开源仓库地址。\n\n"
                             + "请在 gradle.properties 中设置 github.owner 和 github.repo 后重新构建。")
@@ -203,7 +203,7 @@ public class SettingsFragment extends Fragment implements SettingAdapter.OnSetti
                     String message = "当前版本：" + BuildConfig.VERSION_NAME
                             + "\n最新版本：" + info.version
                             + (notes.isEmpty() ? "" : "\n\n" + notes);
-                    new MaterialAlertDialogBuilder(requireContext())
+                    new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
                             .setTitle("发现新版本")
                             .setMessage(message)
                             .setPositiveButton("打开发布页", (dialog, which) ->
@@ -211,7 +211,7 @@ public class SettingsFragment extends Fragment implements SettingAdapter.OnSetti
                             .setNegativeButton("稍后", null)
                             .show();
                 } else {
-                    new MaterialAlertDialogBuilder(requireContext())
+                    new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
                             .setTitle("检查更新")
                             .setMessage("当前已是最新版本\n\n版本号：" + BuildConfig.VERSION_NAME)
                             .setPositiveButton("知道了", null)
@@ -222,7 +222,7 @@ public class SettingsFragment extends Fragment implements SettingAdapter.OnSetti
             @Override
             public void onError(String message) {
                 if (!isAdded()) return;
-                new MaterialAlertDialogBuilder(requireContext())
+                new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
                         .setTitle("检查更新失败")
                         .setMessage(message)
                         .setPositiveButton("知道了", null)

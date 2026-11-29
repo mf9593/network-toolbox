@@ -103,7 +103,7 @@ public class ScanHistoryActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 
@@ -257,7 +257,7 @@ public class ScanHistoryActivity extends AppCompatActivity {
      * 显示扫描结果弹窗
      */
     private void showScanResultDialog(String result) {
-        BottomSheetDialog bottomSheet = new BottomSheetDialog(this);
+        BottomSheetDialog bottomSheet = new com.networktool.app.util.ThemedBottomSheetDialog(this);
         View sheetView = getLayoutInflater().inflate(R.layout.bottomsheet_scan_result, null);
 
         TextView resultText = sheetView.findViewById(R.id.resultText);

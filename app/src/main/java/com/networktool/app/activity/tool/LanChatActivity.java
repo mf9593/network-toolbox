@@ -92,7 +92,7 @@ public class LanChatActivity extends AppCompatActivity {
         input.setHint("请输入你的昵称");
         input.setPadding(48, 24, 48, 24);
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("设置昵称")
                 .setMessage("你当前使用的是随机昵称，请设置一个专属昵称以便好友识别")
                 .setView(input)
@@ -127,7 +127,7 @@ public class LanChatActivity extends AppCompatActivity {
         chatManager.setRoomInviteListener((inviterName, roomCode, roomName) -> {
             if (isFinishing() || isDestroyed()) return;
             String displayName = (roomName != null && !roomName.isEmpty()) ? roomName : ("房间 " + roomCode);
-            new MaterialAlertDialogBuilder(this)
+            new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                     .setTitle("房间邀请")
                     .setMessage((inviterName != null ? inviterName : "好友") + " 邀请你加入 " + displayName)
                     .setPositiveButton("加入", (dialog, which) -> {
@@ -162,7 +162,7 @@ public class LanChatActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 
@@ -220,7 +220,7 @@ public class LanChatActivity extends AppCompatActivity {
      * 显示清空聊天列表确认对话框
      */
     private void showClearChatDialog() {
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("清空聊天列表")
                 .setMessage("确定要清空所有好友和聊天记录吗？\n\n" +
                         "将清除：\n" +

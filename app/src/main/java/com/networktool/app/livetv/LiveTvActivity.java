@@ -593,7 +593,7 @@ public class LiveTvActivity extends AppCompatActivity implements RtspPlayer.Dele
         barParams.topMargin = pad / 2;
         box.addView(bar, barParams);
 
-        androidx.appcompat.app.AlertDialog searchDialog = new MaterialAlertDialogBuilder(this)
+        androidx.appcompat.app.AlertDialog searchDialog = new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("投屏到电视")
                 .setView(box)
                 .setNegativeButton("取消", (dialog, which) -> {
@@ -640,7 +640,7 @@ public class LiveTvActivity extends AppCompatActivity implements RtspPlayer.Dele
         for (int i = 0; i < castDevices.size(); i++) {
             names[i] = castDevices.get(i).getDisplayName();
         }
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("选择投屏设备")
                 .setItems(names, (dialog, which) -> castToDevice(castDevices.get(which), url))
                 .setNegativeButton("取消", null)
@@ -769,7 +769,7 @@ public class LiveTvActivity extends AppCompatActivity implements RtspPlayer.Dele
         scroll.setFillViewport(false);
         scroll.addView(content);
 
-        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        androidx.appcompat.app.AlertDialog dialog = new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setView(scroll)
                 .create();
         holder[0] = dialog;
@@ -835,7 +835,7 @@ public class LiveTvActivity extends AppCompatActivity implements RtspPlayer.Dele
             input.setHint("粘贴直播源链接（raw / blob / owner/repo/分支/路径）");
         }
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("GitHub 云同步")
                 .setMessage("支持三种写法：\n"
                         + "1. raw 地址（raw.githubusercontent.com/…）\n"
@@ -1123,7 +1123,7 @@ public class LiveTvActivity extends AppCompatActivity implements RtspPlayer.Dele
         input.setText(currentPath == null
                 ? new File(Environment.getExternalStorageDirectory(), "44023.txt").getAbsolutePath()
                 : currentPath);
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("输入列表文件路径")
                 .setMessage("例如：/storage/emulated/0/44023.txt")
                 .setView(input)
@@ -1384,7 +1384,7 @@ public class LiveTvActivity extends AppCompatActivity implements RtspPlayer.Dele
     private void showDecodeDialog() {
         try {
             View view = getLayoutInflater().inflate(R.layout.dialog_player_settings, null);
-            androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+            androidx.appcompat.app.AlertDialog dialog = new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                     .setView(view)
                     .create();
 

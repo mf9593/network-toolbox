@@ -114,8 +114,8 @@ public final class RtspSpropProbe {
                 log(logger, "参数集探测: SDP 里没有可用的视频轨");
                 return null;
             }
-            if (hasFmtpFor(describe.body, info.payloadType)) {
-                // 已经带了 fmtp，不需要补
+            if (hasSpropFor(describe.body, info.payloadType, info.hevc)) {
+                // 已经带了参数集，不需要补
                 return null;
             }
 
@@ -305,21 +305,25 @@ public final class RtspSpropProbe {
      */
     private static SdpInfo parseSdp(String sdp, String contentBase, String describeUrl) {
         String base = contentBase != null && !contentBase.isEmpty() ? contentBase : describeUrl;
-        String control = null;
-        boolean hevc = false;
+        // 只记录第一条视频轨的信息。注意不能在遍历到 m=audio 时把这些状态清掉：
+        // 视频轨在前、音频轨在后是标准顺序，清掉后会把音频轨当成要探测的轨道
+        // （曾导致 H.265 摄像头被按 H.264 解析、SETUP 打到 PCMU 音轨，永远抓不到参数集）。
+        String videoControl = null;
         boolean inVideo = false;
+        boolean hevc = false;
+        boolean videoCodecKnown = false;
         int payloadType = -1;
-        String mediaType = null;
 
         for (String rawLine : sdp.split("\r?\n")) {
             String line = rawLine.trim();
             if (line.isEmpty()) continue;
             if (line.startsWith("m=")) {
                 inVideo = line.startsWith("m=video");
-                control = null;
-                hevc = false;
-                payloadType = -1;
                 if (inVideo) {
+                    videoControl = null;
+                    hevc = false;
+                    videoCodecKnown = false;
+                    payloadType = -1;
                     String[] parts = line.substring(2).split("\\s+");
                     if (parts.length >= 4) {
                         try {
@@ -344,41 +348,54 @@ public final class RtspSpropProbe {
                     }
                     if (codec.startsWith("H265") || codec.startsWith("HEVC")) {
                         hevc = true;
-                        mediaType = "H265";
+                        videoCodecKnown = true;
                     } else if (codec.startsWith("H264")) {
-                        mediaType = "H264";
+                        videoCodecKnown = true;
                     }
                 }
             } else if (lower.startsWith("a=control:")) {
-                control = line.substring("a=control:".length()).trim();
+                videoControl = line.substring("a=control:".length()).trim();
             }
         }
-        if (mediaType == null) return null;
+        if (!videoCodecKnown) return null;
 
         SdpInfo info = new SdpInfo();
         info.hevc = hevc;
         info.payloadType = payloadType;
-        if (control == null || "*".equals(control)) {
+        if (videoControl == null || "*".equals(videoControl)) {
             info.trackUrl = base;
-        } else if (control.startsWith("rtsp://") || control.startsWith("rtsps://")) {
-            info.trackUrl = control;
+        } else if (videoControl.startsWith("rtsp://") || videoControl.startsWith("rtsps://")) {
+            info.trackUrl = videoControl;
         } else {
             String normalizedBase = base.endsWith("/") ? base : base + "/";
-            info.trackUrl = normalizedBase + control;
+            info.trackUrl = normalizedBase + videoControl;
         }
         return info;
     }
 
-    /** 这条 SDP 是否已经给了该负载类型的 fmtp */
-    private static boolean hasFmtpFor(String sdp, int payloadType) {
+    /**
+     * 这条 SDP 的视频轨是否已经给出了完整的参数集。
+     *
+     * <p>只有 fmtp 但缺少 sprop 的 SDP 一样会让 ExoPlayer 抛
+     * {@code missing sprop-vps / missing sprop parameter}，所以必须按 sprop
+     * 是否成套来判断，不能只看有没有 fmtp。</p>
+     */
+    private static boolean hasSpropFor(String sdp, int payloadType, boolean hevc) {
+        String fmtp = null;
         String prefix = "a=fmtp:" + payloadType + " ";
         for (String rawLine : sdp.split("\r?\n")) {
             String line = rawLine.trim();
             if (line.toLowerCase(Locale.ROOT).startsWith(prefix.toLowerCase(Locale.ROOT))) {
-                return true;
+                fmtp = line.toLowerCase(Locale.ROOT);
+                break;
             }
         }
-        return false;
+        if (fmtp == null) return false;
+        if (hevc) {
+            return fmtp.contains("sprop-vps") && fmtp.contains("sprop-sps")
+                    && fmtp.contains("sprop-pps");
+        }
+        return fmtp.contains("sprop-parameter-sets");
     }
 
     /** 从 RTP 包里取出参数集 NAL（支持单 NAL、STAP/AP 聚合、FU 分片） */

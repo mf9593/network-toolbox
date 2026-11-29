@@ -19,6 +19,7 @@ import com.google.android.material.card.MaterialCardView;
 import com.networktool.app.R;
 import com.networktool.app.adapter.ThemeColorAdapter;
 import com.networktool.app.model.ThemeColor;
+import com.networktool.app.util.ThemeAccentTinter;
 import com.networktool.app.util.ThemeManager;
 
 import java.util.ArrayList;
@@ -87,7 +88,7 @@ public class ThemeActivity extends AppCompatActivity implements ThemeColorAdapte
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             getWindow().setDecorFitsSystemWindows(false);
         }
-        getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+        getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
     }
 
     /**
@@ -190,6 +191,12 @@ public class ThemeActivity extends AppCompatActivity implements ThemeColorAdapte
         updateRandomButton(color);
 
         setResult(RESULT_OK, new Intent().putExtra("theme_changed", true));
+
+        // 主题色切换后当前页面自己也要立刻换背景（不依赖返回上一页时的 onResume）
+        android.view.View decor = getWindow() == null ? null : getWindow().getDecorView();
+        if (decor != null) {
+            decor.post(() -> ThemeAccentTinter.apply(decor));
+        }
 
         if (feedback != null && !feedback.isEmpty()) {
             Toast.makeText(this, feedback, Toast.LENGTH_SHORT).show();

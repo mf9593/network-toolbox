@@ -1699,7 +1699,7 @@ public class InfoFragment extends Fragment {
                     agreementIndex, agreementIndex + 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
 
-        MaterialAlertDialogBuilder dialogBuilder = new MaterialAlertDialogBuilder(requireContext())
+        MaterialAlertDialogBuilder dialogBuilder = new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
                 .setTitle("欢迎使用网络工具箱")
                 .setMessage(builder)
                 .setPositiveButton("同意协议", (dialog, which) ->

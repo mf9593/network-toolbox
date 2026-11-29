@@ -143,7 +143,7 @@ public class PingActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 
@@ -308,7 +308,7 @@ public class PingActivity extends AppCompatActivity {
         paramsButton.setOnClickListener(v -> exitRunningMode());
 
         clearHistoryButton.setOnClickListener(v -> {
-            new MaterialAlertDialogBuilder(this)
+            new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                     .setTitle("清除历史记录")
                     .setMessage("确定要清除所有Ping历史记录吗？")
                     .setPositiveButton("确定", (dialog, which) -> {

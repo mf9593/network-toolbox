@@ -5,7 +5,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="?attr/colorSurface"
+    android:background="?android:attr/colorBackground"
     android:fitsSystemWindows="true">
 
     <!-- 标题栏 -->
@@ -59,7 +59,7 @@
         android:textSize="12sp"
         android:gravity="center"
         android:visibility="gone"
-        android:background="?attr/colorSurfaceVariant"
+        android:background="?attr/colorSurface"
         android:textColor="?attr/colorOnSurfaceVariant"
         android:textStyle="bold" />
 

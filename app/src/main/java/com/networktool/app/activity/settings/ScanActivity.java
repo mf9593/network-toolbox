@@ -353,7 +353,7 @@ public class ScanActivity extends AppCompatActivity {
     }
 
     private void showOpenUrlDialog(String url) {
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("打开链接")
                 .setMessage(url)
                 .setPositiveButton("打开", (dialog, which) -> {
@@ -390,7 +390,7 @@ public class ScanActivity extends AppCompatActivity {
                 + "密码：" + (password.isEmpty() ? "无密码" : password)
                 + "\n\n" + (alreadySaved ? "该密码已在密码库中" : "已自动保存到 WiFi 密码库");
 
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder builder = new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("WiFi 二维码")
                 .setMessage(message)
                 .setNegativeButton("关闭", null)
@@ -515,7 +515,7 @@ public class ScanActivity extends AppCompatActivity {
     }
 
     private void showScanResultDialog(String result) {
-        BottomSheetDialog bottomSheet = new BottomSheetDialog(this);
+        BottomSheetDialog bottomSheet = new com.networktool.app.util.ThemedBottomSheetDialog(this);
         View sheetView = getLayoutInflater().inflate(R.layout.bottomsheet_scan_result, null);
         TextView resultText = sheetView.findViewById(R.id.resultText);
         com.google.android.material.button.MaterialButton copyButton =

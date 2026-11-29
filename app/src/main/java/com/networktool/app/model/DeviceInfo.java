@@ -67,6 +67,13 @@ public class DeviceInfo {
     private String model;
     /** 设备描述信息 */
     private String description;
+    /**
+     * 路由器后台域名（如 tplogin.cn）。
+     *
+     * <p>通过路由器域名扫描命中时记录；详情页优先用这个域名打开后台，
+     * 比只记 IP 更可靠（IP 可能变化，域名由路由器自己解析）。</p>
+     */
+    private String webHost;
     /** 各协议发现的名称（协议名→名称） */
     private Map<String, String> protocolNames = new LinkedHashMap<>();
     /** 发现的常用端口（如 HTTP 80、RTSP 554），用于列表展示 */
@@ -207,6 +214,16 @@ public class DeviceInfo {
      */
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    /** 获取路由器后台域名（可能为空） */
+    public String getWebHost() {
+        return webHost;
+    }
+
+    /** 设置路由器后台域名（不带 http:// 和路径） */
+    public void setWebHost(String webHost) {
+        this.webHost = webHost;
     }
 
     /**

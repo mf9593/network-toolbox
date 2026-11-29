@@ -1,6 +1,6 @@
 package com.networktool.app.activity.tool;
 
-import android.app.AlertDialog;
+import androidx.appcompat.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -265,7 +265,7 @@ public class LanChatRoomActivity extends AppCompatActivity implements LanChatMan
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 
@@ -286,6 +286,21 @@ public class LanChatRoomActivity extends AppCompatActivity implements LanChatMan
         roomMembersButton = findViewById(R.id.roomMembersButton);
         emojiPanelContainer = findViewById(R.id.emojiPanelContainer);
         ThemeManager.applyPrimaryButton(sendButton);
+        applyMessageInputTheme();
+    }
+
+    /** 输入框做成比输入栏更亮/更深的主题胶囊，增加层次 */
+    private void applyMessageInputTheme() {
+        if (messageInput == null) return;
+        float density = getResources().getDisplayMetrics().density;
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable();
+        bg.setColor(ThemeManager.getSurfaceContainerHighestColor(this));
+        bg.setCornerRadius(20 * density);
+        bg.setStroke(Math.round(density), ThemeManager.getOutlineVariantColor(this));
+        messageInput.setBackground(bg);
+        messageInput.setTextColor(ThemeManager.getOnSurfaceColor(this));
+        messageInput.setHintTextColor(ThemeManager.getOnSurfaceVariantColor(this));
     }
 
     private void setupToolbar() {
@@ -394,7 +409,7 @@ public class LanChatRoomActivity extends AppCompatActivity implements LanChatMan
             memberNames[i] = name.toString();
         }
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("房间成员 (" + members.size() + ")")
                 .setItems(memberNames, null)
                 .setNegativeButton("关闭", null)
@@ -406,7 +421,7 @@ public class LanChatRoomActivity extends AppCompatActivity implements LanChatMan
      */
     private void showRoomInviteDialog(String inviterName, String roomCode, String roomName) {
         String displayName = (roomName != null && !roomName.isEmpty()) ? roomName : ("房间 " + roomCode);
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("房间邀请")
                 .setMessage((inviterName != null ? inviterName : "好友") + " 邀请你加入 " + displayName)
                 .setPositiveButton("加入", (dialog, which) -> {
@@ -458,7 +473,7 @@ public class LanChatRoomActivity extends AppCompatActivity implements LanChatMan
         boolean[] checkedItems = new boolean[onlinePeers.size()];
 
         // 显示多选对话框
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("邀请好友加入房间")
                 .setMultiChoiceItems(peerNames, checkedItems, (dialog, which, isChecked) -> {
                     checkedItems[which] = isChecked;
@@ -1068,7 +1083,7 @@ public class LanChatRoomActivity extends AppCompatActivity implements LanChatMan
             imageView.setMaxWidth(600);
             imageView.setPadding(32, 32, 32, 32);
 
-            new android.app.AlertDialog.Builder(this)
+            new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                     .setTitle("发送照片")
                     .setView(imageView)
                     .setPositiveButton("发送", (dialog, which) -> sendImage(photoUri))
@@ -1076,7 +1091,7 @@ public class LanChatRoomActivity extends AppCompatActivity implements LanChatMan
                     .show();
         } catch (Exception e) {
             // 如果无法生成缩略图，直接询问是否发送
-            new android.app.AlertDialog.Builder(this)
+            new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                     .setTitle("发送照片")
                     .setMessage("是否发送此照片？")
                     .setPositiveButton("发送", (dialog, which) -> sendImage(photoUri))
@@ -1470,7 +1485,7 @@ public class LanChatRoomActivity extends AppCompatActivity implements LanChatMan
             imageView.setPadding(16, 16, 16, 16);
 
             // 使用 AlertDialog 显示大图
-            new android.app.AlertDialog.Builder(this)
+            new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setView(imageView)
                 .setPositiveButton("关闭", null)
                 .setNeutralButton("保存图片", (dialog, which) -> saveImage(bitmapRef[0]))
@@ -1635,7 +1650,7 @@ public class LanChatRoomActivity extends AppCompatActivity implements LanChatMan
                     totalCount += passwords.size();
                 }
 
-                new MaterialAlertDialogBuilder(this)
+                new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                     .setTitle("已识别为WiFi数据")
                     .setMessage("文件包含 " + wifiCount + " 个WiFi网络，共 " + totalCount + " 条记录。\n\n是否导入到本地？")
                     .setPositiveButton("导入", (d, w) -> {
@@ -1652,7 +1667,7 @@ public class LanChatRoomActivity extends AppCompatActivity implements LanChatMan
         }
 
         // 非WiFi数据，普通打开
-        new android.app.AlertDialog.Builder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
             .setTitle("下载完成")
             .setMessage(openMessage)
             .setPositiveButton("打开", (dialog, which) -> openFile(file))
@@ -1682,7 +1697,7 @@ public class LanChatRoomActivity extends AppCompatActivity implements LanChatMan
                 boolean[] checked = new boolean[ssids.length];
 
                 runOnUiThread(() -> {
-                    androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                    androidx.appcompat.app.AlertDialog dialog = new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                             .setTitle("选择要发送的WiFi数据")
                             .setMultiChoiceItems(ssids, checked, (d, which, isChecked) -> checked[which] = isChecked)
                             .setPositiveButton("发送", null)
@@ -1786,7 +1801,7 @@ public class LanChatRoomActivity extends AppCompatActivity implements LanChatMan
             return;
         }
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("导入WiFi备份")
                 .setMessage("是否导入来自 " + message.getSender() + " 的WiFi备份数据？")
                 .setPositiveButton("导入", (dialog, which) -> {
@@ -2089,7 +2104,7 @@ public class LanChatRoomActivity extends AppCompatActivity implements LanChatMan
             String size = offer.getFileSize() >= 1024 * 1024
                     ? String.format(java.util.Locale.US, "%.1f MB", offer.getFileSize() / 1048576f)
                     : String.format(java.util.Locale.US, "%.0f KB", offer.getFileSize() / 1024f);
-            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                     .setTitle("收到文件")
                     .setMessage(offer.getFileName() + "\n大小：" + size)
                     .setPositiveButton("接收", (dialog, which) -> {
@@ -2262,7 +2277,7 @@ public class LanChatRoomActivity extends AppCompatActivity implements LanChatMan
      * 显示好友选项菜单
      */
     private void showFriendOptions(LanChatManager.LanPeer peer) {
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        AlertDialog.Builder builder = new com.networktool.app.util.ThemedAlertDialogBuilder(this);
         builder.setTitle(peer.getUserName());
 
         String[] options = {"查看详情", "发起私聊"};
@@ -2286,7 +2301,7 @@ public class LanChatRoomActivity extends AppCompatActivity implements LanChatMan
      * 显示好友详情
      */
     private void showFriendDetails(LanChatManager.LanPeer peer) {
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        AlertDialog.Builder builder = new com.networktool.app.util.ThemedAlertDialogBuilder(this);
         builder.setTitle("好友详情");
 
         String details = "用户名: " + peer.getUserName() + "\n" +

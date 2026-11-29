@@ -72,7 +72,7 @@ public class RuntimeLogActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 
@@ -216,7 +216,7 @@ public class RuntimeLogActivity extends AppCompatActivity {
         String msg = isCrashTab
                 ? "确定清除全部持久化崩溃日志吗？此操作不可恢复。"
                 : "确定清空本次运行的报文记录吗？（仅清内存，不影响崩溃日志）";
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("清除日志")
                 .setMessage(msg)
                 .setPositiveButton("清除", (d, w) -> {

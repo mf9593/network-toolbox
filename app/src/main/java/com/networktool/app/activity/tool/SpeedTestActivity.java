@@ -1,6 +1,6 @@
 package com.networktool.app.activity.tool;
 
-import android.app.AlertDialog;
+import androidx.appcompat.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.os.Build;
@@ -150,7 +150,7 @@ public class SpeedTestActivity extends AppCompatActivity {
         
         // 设置状态栏颜色为透明，让内容延伸到状态栏下方
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 
@@ -286,7 +286,7 @@ public class SpeedTestActivity extends AppCompatActivity {
             names[i] = sites.get(i).name;
         }
 
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        AlertDialog.Builder builder = new com.networktool.app.util.ThemedAlertDialogBuilder(this);
         builder.setTitle("选择测速站点");
         builder.setSingleChoiceItems(names, currentSiteIndex, (dialog, which) -> {
             // 记录选择的站点

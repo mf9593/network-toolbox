@@ -129,4 +129,16 @@
         <item name="android:singleLine">true</item>
         <item name="android:ellipsize">end</item>
     </style>
+
+    <!-- 底部弹窗统一用 colorSurface（浅色纯白 / 深色 #181C1F），
+         避免 Material3 默认的 colorSurfaceContainerLow 浅紫灰和主页卡片不一致 -->
+    <style name="ThemeOverlay.NetworkTool.BottomSheetDialog"
+        parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.NetworkTool.BottomSheet</item>
+    </style>
+
+    <style name="Widget.NetworkTool.BottomSheet"
+        parent="Widget.Material3.BottomSheet.Modal">
+        <item name="backgroundTint">@color/colorSurface</item>
+    </style>
 </resources>

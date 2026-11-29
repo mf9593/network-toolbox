@@ -79,7 +79,7 @@ public class OnvifConsoleActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_onvif_console);
-        getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+        getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
 
         // 设置Toolbar
         androidx.appcompat.widget.Toolbar toolbar = findViewById(R.id.toolbar);
@@ -268,7 +268,7 @@ public class OnvifConsoleActivity extends AppCompatActivity {
 
         int commandIndex = commandSpinner.getSelectedItemPosition();
         if (commandIndex == COMMAND_REBOOT) {
-            new MaterialAlertDialogBuilder(this)
+            new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                     .setTitle("重启摄像头")
                     .setMessage("确定要重启此设备吗？\n\n设备会暂时断开连接，并可能丢失未保存的配置。")
                     .setPositiveButton("重启", (dialog, which) -> runSelectedCommand())
@@ -435,7 +435,7 @@ public class OnvifConsoleActivity extends AppCompatActivity {
         }
         final String serviceUrl = buildDeviceServiceUrl(ip);
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("免登录尝试重启")
                 .setMessage("将不发送用户名和密码，直接请求设备重启。\n\n"
                         + "大多数摄像头会拒绝匿名访问（401/NotAuthorized），"

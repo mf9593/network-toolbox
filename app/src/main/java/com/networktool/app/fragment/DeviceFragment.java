@@ -29,6 +29,7 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -36,7 +37,10 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 import com.networktool.app.R;
 import com.networktool.app.activity.settings.RuntimeLogActivity;
 import com.networktool.app.activity.tool.MacActivity;
@@ -45,25 +49,20 @@ import com.networktool.app.activity.tool.SadpActivity;
 import com.networktool.app.activity.tool.PingActivity;
 import com.networktool.app.activity.tool.PortScanActivity;
 import com.networktool.app.adapter.DeviceAdapter;
+import com.networktool.app.adapter.RouterDomainAdapter;
 import com.networktool.app.adapter.ScanOptionAdapter;
 import com.networktool.app.model.DeviceInfo;
 import com.networktool.app.util.LanScanManager;
 import com.networktool.app.util.AppErrorLogger;
 import com.networktool.app.util.BottomSheetHelper;
 import com.networktool.app.util.NetworkUtils;
-import com.networktool.app.util.RuntimeLogStore;
+import com.networktool.app.util.RouterDomainStore;
 import com.networktool.app.util.ScanSpeedConfig;
 import com.networktool.app.util.ThemeManager;
 import com.networktool.app.util.TitlePriorityConfig;
 import com.networktool.app.util.UpstreamNetworkDetector;
 import com.networktool.app.util.UrlOpenHelper;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -82,8 +81,10 @@ public class DeviceFragment extends Fragment {
     private MaterialButton scanButton;
     private MaterialButton filterButton;
     private MaterialButton sortButton;
-    private MaterialButton settingsButton;
+    private ImageButton settingsButton;
+    private ImageButton routerDomainButton;
     private MaterialButton ipVersionButton;
+    private MaterialButton subnetButton;
     /** 排序/筛选/IP 版本那一行横向容器 */
     private HorizontalScrollView filterBar;
     private LinearProgressIndicator scanProgress;
@@ -100,6 +101,10 @@ public class DeviceFragment extends Fragment {
 
     private int ipVersionFilter = 0; // 0 = 全部（默认显示所有 IP 版本）
     private String protocolFilter = null;
+    /** 网段筛选：null=全部，current=当前网段，upstream=上级网段 */
+    private static final String SUBNET_CURRENT = "current";
+    private static final String SUBNET_UPSTREAM = "upstream";
+    private String subnetFilter = null;
     /** 排序方式：按 IP（默认）或按名称 */
     private static final String SORT_IP = "ip";
     private static final String SORT_NAME = "name";
@@ -131,7 +136,6 @@ public class DeviceFragment extends Fragment {
     private boolean lanNetworkBound = false;
     /** 绑定时保存的 Application Context，onDestroyView 之后仍能用来解绑 */
     private Context appContextForNetwork;
-    private final List<String[]> routerDomains = new ArrayList<>();
 
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
@@ -150,6 +154,8 @@ public class DeviceFragment extends Fragment {
         setupListeners();
         updateSortButton();
         updateFilterButton();
+        updateIpVersionButton();
+        updateSubnetButton();
         applyThemeColors();
         registerNetworkCallback();
         startScan();
@@ -185,7 +191,9 @@ public class DeviceFragment extends Fragment {
         filterButton = view.findViewById(R.id.filterButton);
         sortButton = view.findViewById(R.id.sortButton);
         settingsButton = view.findViewById(R.id.settingsButton);
+        routerDomainButton = view.findViewById(R.id.routerDomainButton);
         ipVersionButton = view.findViewById(R.id.ipVersionButton);
+        subnetButton = view.findViewById(R.id.subnetButton);
         filterBar = view.findViewById(R.id.filterBar);
         scanProgress = view.findViewById(R.id.scanProgress);
         refreshLayout = view.findViewById(R.id.refreshLayout);
@@ -200,7 +208,6 @@ public class DeviceFragment extends Fragment {
     private void initManagers() {
         connectivityManager = (ConnectivityManager) requireContext()
                 .getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
-        loadRouterList();
     }
 
     private void setupRecyclerView() {
@@ -223,10 +230,13 @@ public class DeviceFragment extends Fragment {
     private void setupFilterChips() {
         if (ipVersionButton == null) return;
         ipVersionButton.setOnClickListener(v -> showIpVersionDialog());
+        if (subnetButton != null) {
+            subnetButton.setOnClickListener(v -> showSubnetDialog());
+        }
     }
 
     private void showIpVersionDialog() {
-        BottomSheetDialog dialog = new BottomSheetDialog(requireContext());
+        BottomSheetDialog dialog = new com.networktool.app.util.ThemedBottomSheetDialog(requireContext());
         View view = LayoutInflater.from(requireContext())
                 .inflate(R.layout.dialog_scan_filter, null);
         dialog.setContentView(view);
@@ -269,6 +279,94 @@ public class DeviceFragment extends Fragment {
         return 0;
     }
 
+    /** 网段筛选：全部 / 当前网段 / 上级网段 */
+    private void showSubnetDialog() {
+        BottomSheetDialog dialog = new com.networktool.app.util.ThemedBottomSheetDialog(requireContext());
+        View view = LayoutInflater.from(requireContext())
+                .inflate(R.layout.dialog_scan_filter, null);
+        dialog.setContentView(view);
+
+        TextView title = view.findViewById(R.id.filterSheetTitle);
+        if (title != null) title.setText("筛选网段");
+        TextView subtitle = view.findViewById(R.id.filterSheetSubtitle);
+        String upstreamPrefix = upstreamSubnetPrefix();
+        if (subtitle != null) {
+            subtitle.setText(upstreamPrefix == null
+                    ? "本次扫描未发现上级网段，只显示当前网段"
+                    : "按 /24 网段过滤，上级网段通常是路由器 WAN 口所在的网段");
+        }
+
+        RecyclerView list = view.findViewById(R.id.filterOptionList);
+        list.setLayoutManager(new LinearLayoutManager(requireContext()));
+        list.setAdapter(new ScanOptionAdapter(buildSubnetOptions(),
+                subnetFilter, option -> {
+                    subnetFilter = subnetValue(option.key);
+                    updateSubnetButton();
+                    applyFilter();
+                    dialog.dismiss();
+                }));
+        BottomSheetHelper.capHeight(dialog, 0.8f);
+        dialog.show();
+    }
+
+    private List<ScanOptionAdapter.Option> buildSubnetOptions() {
+        List<ScanOptionAdapter.Option> options = new ArrayList<>();
+        String currentPrefix = currentSubnetPrefix();
+        String upstreamPrefix = upstreamSubnetPrefix();
+
+        options.add(new ScanOptionAdapter.Option(null, "全部",
+                "当前网段和上级网段的设备都显示"));
+        options.add(new ScanOptionAdapter.Option(SUBNET_CURRENT, "当前网段",
+                currentPrefix == null ? "本机所在的 /24 网段"
+                        : currentPrefix + "0/24"));
+        if (upstreamPrefix != null && !upstreamPrefix.equals(currentPrefix)) {
+            options.add(new ScanOptionAdapter.Option(SUBNET_UPSTREAM, "上级网段",
+                    upstreamPrefix + "0/24"));
+        }
+        return options;
+    }
+
+    private static String subnetValue(String key) {
+        if (SUBNET_CURRENT.equals(key)) return SUBNET_CURRENT;
+        if (SUBNET_UPSTREAM.equals(key)) return SUBNET_UPSTREAM;
+        return null;
+    }
+
+    /** 本机当前 /24 前缀，如 192.168.0. */
+    private String currentSubnetPrefix() {
+        String local = scanLocalIp;
+        if (local == null || local.isEmpty()) {
+            Context ctx = getContext();
+            if (ctx != null) {
+                local = NetworkUtils.getWifiLocalIpv4Address(ctx);
+            }
+        }
+        return NetworkUtils.subnetPrefix24(local);
+    }
+
+    /** 最近一次扫描到的上级网关 /24 前缀；没有上级网段时返回 null */
+    private String upstreamSubnetPrefix() {
+        String prefix = NetworkUtils.subnetPrefix24(lastUpstreamGateway);
+        String current = currentSubnetPrefix();
+        if (prefix == null || prefix.equals(current)) return null;
+        return prefix;
+    }
+
+    private void updateSubnetButton() {
+        if (subnetButton == null) return;
+        String label;
+        if (SUBNET_CURRENT.equals(subnetFilter)) {
+            label = "当前网段";
+        } else if (SUBNET_UPSTREAM.equals(subnetFilter)) {
+            label = "上级网段";
+        } else {
+            label = "全部网段";
+        }
+        subnetButton.setText(label);
+        subnetButton.setContentDescription("筛选网段：" + label);
+        styleStatePill(subnetButton, subnetFilter != null);
+    }
+
     private void setupListeners() {
         scanButton.setOnClickListener(v -> {
             if (isScanning) {
@@ -280,22 +378,29 @@ public class DeviceFragment extends Fragment {
         filterButton.setOnClickListener(v -> showProtocolFilterDialog());
         sortButton.setOnClickListener(v -> showSortDialog());
         settingsButton.setOnClickListener(v -> showScanSettingsDialog());
+        routerDomainButton.setOnClickListener(v -> showRouterDomainDialog());
         refreshLayout.setOnRefreshListener(this::restartScan);
         emptyAction.setOnClickListener(v -> {
             if (!NetworkUtils.isWifiConnected(requireContext()) && !isEthernetConnected()) {
                 openNetworkSettings();
-            } else if (protocolFilter != null && !deviceList.isEmpty()) {
-                protocolFilter = null;
-                updateFilterButton();
-                applyFilter();
-            } else if (!deviceList.isEmpty()) {
-                ipVersionFilter = 0;
-                updateIpVersionButton();
-                applyFilter();
+            } else if (!deviceList.isEmpty()
+                    && (protocolFilter != null || subnetFilter != null || ipVersionFilter != 0)) {
+                clearAllFilters();
             } else {
                 restartScan();
             }
         });
+    }
+
+    /** 一次性清掉协议 / 网段 / IP 版本三个筛选，回到完整列表 */
+    private void clearAllFilters() {
+        protocolFilter = null;
+        subnetFilter = null;
+        ipVersionFilter = 0;
+        updateFilterButton();
+        updateSubnetButton();
+        updateIpVersionButton();
+        applyFilter();
     }
 
     private void applyThemeColors() {
@@ -305,7 +410,8 @@ public class DeviceFragment extends Fragment {
 
         scanButton.setTextColor(accentColor);
         scanButton.setIconTint(ColorStateList.valueOf(accentColor));
-        settingsButton.setIconTint(ColorStateList.valueOf(onSurfaceVariant));
+        settingsButton.setImageTintList(ColorStateList.valueOf(onSurfaceVariant));
+        routerDomainButton.setImageTintList(ColorStateList.valueOf(onSurfaceVariant));
         emptyAction.setTextColor(accentColor);
         emptyIcon.setColorFilter(onSurfaceVariant);
 
@@ -315,6 +421,7 @@ public class DeviceFragment extends Fragment {
         updateFilterButton();
 
         updateIpVersionButton();
+        updateSubnetButton();
         refreshLayout.setColorSchemeColors(accentColor);
         refreshLayout.setProgressBackgroundColorSchemeColor(
                 ThemeManager.getSurfaceColor(requireContext()));
@@ -376,7 +483,7 @@ public class DeviceFragment extends Fragment {
 
     /** 排序方式底部弹窗：按 IP / 按名称，选择后持久化保存 */
     private void showSortDialog() {
-        BottomSheetDialog dialog = new BottomSheetDialog(requireContext());
+        BottomSheetDialog dialog = new com.networktool.app.util.ThemedBottomSheetDialog(requireContext());
         View view = LayoutInflater.from(requireContext())
                 .inflate(R.layout.dialog_scan_sort, null);
         dialog.setContentView(view);
@@ -402,7 +509,7 @@ public class DeviceFragment extends Fragment {
     }
 
     private void showProtocolFilterDialog() {
-        BottomSheetDialog dialog = new BottomSheetDialog(requireContext());
+        BottomSheetDialog dialog = new com.networktool.app.util.ThemedBottomSheetDialog(requireContext());
         View view = LayoutInflater.from(requireContext())
                 .inflate(R.layout.dialog_scan_filter, null);
         dialog.setContentView(view);
@@ -513,7 +620,6 @@ public class DeviceFragment extends Fragment {
 
         if (gateway != null && !"0.0.0.0".equals(gateway)) {
             addGatewayDevice(gateway);
-            searchRouterBackend();
             addLocalDevice();
             detectUpstreamAndScan(gateway);
         } else if (scanLocalIp != null && !scanLocalIp.isEmpty()
@@ -742,6 +848,13 @@ public class DeviceFragment extends Fragment {
                     AppErrorLogger.logDebug("DeviceFragment",
                             "追加上级网段 " + upstreamGateway + "，新增主机 " + extraHosts);
                 }
+            } else {
+                // 本次没有上级网段：清掉上一次的值，避免“上级网段”筛选继续指向旧网段
+                lastUpstreamGateway = null;
+                if (SUBNET_UPSTREAM.equals(subnetFilter)) {
+                    subnetFilter = null;
+                    updateSubnetButton();
+                }
             }
             scanManager.startScan();
         } catch (Exception e) {
@@ -813,93 +926,6 @@ public class DeviceFragment extends Fragment {
         applyFilter();
     }
 
-    private void searchRouterBackend() {
-        new Thread(() -> {
-            int tried = 0;
-            int matched = 0;
-            for (String[] router : routerDomains) {
-                if (getActivity() == null) break;
-                tried++;
-                try {
-                    java.net.InetAddress address = java.net.InetAddress.getByName(router[1]);
-                    String ip = address.getHostAddress();
-                    if (!isPrivateIP(ip)) continue;
-                    matched++;
-                    final String finalIp = ip;
-                    final String routerLink = router[1];
-                    final String brand = router[0];
-                    // 记入运行报文：设备详情 →「路由器」协议标签可核对
-                    RuntimeLogStore.record(RuntimeLogStore.P_ROUTER, ip, "域名命中",
-                            brand + " | " + routerLink + " → " + ip);
-                    if (getActivity() == null) break;
-                    getActivity().runOnUiThread(() -> {
-                        if (!isAdded()) return;
-                        for (DeviceInfo device : deviceList) {
-                            if (finalIp.equals(device.getIp())) {
-                                if (device.getDescription() == null || device.getDescription().isEmpty()) {
-                                    device.setDescription("http://" + routerLink);
-                                }
-                                device.addProtocolName("路由器", brand + " - " + routerLink);
-                                // 路由器品牌按用户配置的优先级覆盖旧标题（默认高于 NetBIOS）
-                                int routerRank = TitlePriorityConfig.rank(requireContext(), "路由器");
-                                int currentRank = device.getTitleSource() == null
-                                        ? Integer.MAX_VALUE
-                                        : TitlePriorityConfig.rank(requireContext(), device.getTitleSource());
-                                if (routerRank <= currentRank) {
-                                    device.setTitle(brand);
-                                    device.setTitleSource("路由器");
-                                    device.setIconType(DeviceInfo.ICON_ROUTER);
-                                }
-                                applyFilter();
-                                return;
-                            }
-                        }
-                        DeviceInfo device = new DeviceInfo();
-                        device.setIp(finalIp);
-                        device.setTitle(brand);
-                        device.setTitleSource("路由器");
-                        device.setDescription("http://" + routerLink);
-                        device.setIconType(DeviceInfo.ICON_ROUTER);
-                        device.addProtocolName("路由器", brand + " - " + routerLink);
-                        deviceList.add(device);
-                        applyFilter();
-                    });
-                } catch (Exception ignored) {
-                }
-            }
-            RuntimeLogStore.record(RuntimeLogStore.P_ROUTER, "", "扫描完成",
-                    "尝试 " + tried + " 个路由器域名，命中 " + matched + " 个");
-        }).start();
-    }
-
-    private boolean isPrivateIP(String ip) {
-        if (ip == null || ip.isEmpty()) return false;
-        return ip.startsWith("10.") || ip.startsWith("192.168.")
-                || ip.matches("^172\\.(1[6-9]|2[0-9]|3[0-1])\\..*");
-    }
-
-    private void loadRouterList() {
-        try (InputStream is = requireContext().getAssets().open("routerList.json");
-             BufferedReader reader = new BufferedReader(new InputStreamReader(is))) {
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) {
-                sb.append(line);
-            }
-            JSONObject jsonObject = new JSONObject(sb.toString());
-            JSONArray array = jsonObject.getJSONArray("routers");
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject obj = array.getJSONObject(i);
-                routerDomains.add(new String[]{obj.getString("brand"), obj.getString("link")});
-            }
-        } catch (Exception e) {
-            if (routerDomains.isEmpty()) {
-                routerDomains.add(new String[]{"TP-Link", "tplogin.cn"});
-                routerDomains.add(new String[]{"小米路由", "miwifi.com"});
-            }
-        }
-    }
-
     private void applyFilter() {
         if (adapter == null) return;
         filteredDeviceList.clear();
@@ -926,7 +952,25 @@ public class DeviceFragment extends Fragment {
         if (ipVersionFilter != 0 && device.getIpVersion() != ipVersionFilter) {
             return false;
         }
-        return protocolFilter == null || device.getProtocolNames().containsKey(protocolFilter);
+        if (subnetFilter != null) {
+            String prefix = SUBNET_UPSTREAM.equals(subnetFilter)
+                    ? upstreamSubnetPrefix() : currentSubnetPrefix();
+            String devicePrefix = NetworkUtils.subnetPrefix24(device.getIp());
+            if (prefix == null || !prefix.equals(devicePrefix)) return false;
+        }
+        if (protocolFilter != null) {
+            if ("路由器".equals(protocolFilter)) {
+                // 网关占位行/被 SSDP 覆盖过的设备可能暂时没有「路由器」协议键，
+                // 但图标仍是路由器；按分类兜底，保证「全部协议 → 路由器」能筛出来。
+                if (device.getIconType() != DeviceInfo.ICON_ROUTER
+                        && !device.getProtocolNames().containsKey("路由器")) {
+                    return false;
+                }
+            } else if (!device.getProtocolNames().containsKey(protocolFilter)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void updateScanUi() {
@@ -962,6 +1006,10 @@ public class DeviceFragment extends Fragment {
         if (!scanRangeLabel.isEmpty()) subtitle.append(" · ").append(scanRangeLabel);
         if (ipVersionFilter == DeviceInfo.IPV4) subtitle.append(" · IPv4");
         else if (ipVersionFilter == DeviceInfo.IPV6) subtitle.append(" · IPv6");
+        if (subnetFilter != null) {
+            subtitle.append(" · ").append(SUBNET_UPSTREAM.equals(subnetFilter)
+                    ? "上级网段" : "当前网段");
+        }
         if (protocolFilter != null) subtitle.append(" · ").append(protocolFilter);
         if (scanStatus != null && !scanStatus.isEmpty()) {
             subtitle.append(" · ").append(scanStatus);
@@ -981,9 +1029,10 @@ public class DeviceFragment extends Fragment {
             emptyText.setText("设备扫描仅支持 WiFi 和有线网络");
             emptyHint.setText("请连接 WiFi 或插入有线网络");
             emptyAction.setText("打开网络设置");
-        } else if (protocolFilter != null && !deviceList.isEmpty()) {
-            emptyText.setText("没有符合协议的设备");
-            emptyHint.setText("尝试切换或清除协议筛选");
+        } else if (!deviceList.isEmpty()
+                && (protocolFilter != null || subnetFilter != null || ipVersionFilter != 0)) {
+            emptyText.setText("没有符合筛选条件的设备");
+            emptyHint.setText("尝试切换或清除网段 / 协议筛选");
             emptyAction.setText("清除筛选");
         } else if (deviceList.isEmpty()) {
             emptyText.setText("未发现局域网设备");
@@ -998,7 +1047,7 @@ public class DeviceFragment extends Fragment {
 
     private void showDeviceDetails(DeviceInfo device) {
         if (device == null || !isAdded()) return;
-        BottomSheetDialog dialog = new BottomSheetDialog(requireContext());
+        BottomSheetDialog dialog = new com.networktool.app.util.ThemedBottomSheetDialog(requireContext());
         View view = LayoutInflater.from(requireContext())
                 .inflate(R.layout.bottomsheet_device_details, null);
         dialog.setContentView(view);
@@ -1011,6 +1060,7 @@ public class DeviceFragment extends Fragment {
         com.google.android.material.chip.ChipGroup protocolChips =
                 view.findViewById(R.id.detailProtocolChips);
         MaterialButton openHttp = view.findViewById(R.id.openHttpButton);
+        MaterialButton openRouterDomain = view.findViewById(R.id.openRouterDomainButton);
         MaterialButton onvifDebug = view.findViewById(R.id.onvifDebugButton);
         MaterialButton sadpDebug = view.findViewById(R.id.sadpDebugButton);
         MaterialButton ping = view.findViewById(R.id.pingButton);
@@ -1026,6 +1076,12 @@ public class DeviceFragment extends Fragment {
         mac.setText(deviceMac == null || deviceMac.isEmpty()
                 ? "MAC: 未获取（可尝试重新扫描）" : "MAC: " + deviceMac);
         String desc = device.getDescription();
+        String webHost = device.getWebHost();
+        if (webHost != null && !webHost.isEmpty()
+                && (desc == null || !desc.contains(webHost))) {
+            String domainLine = "后台域名: " + webHost;
+            desc = (desc == null || desc.isEmpty()) ? domainLine : desc + "\n" + domainLine;
+        }
         description.setText(desc == null || desc.isEmpty() ? "未获取到更多设备描述" : desc);
         String protocolText = joinProtocols(device);
         protocols.setText(protocolText.isEmpty() ? "未知" : protocolText);
@@ -1040,6 +1096,18 @@ public class DeviceFragment extends Fragment {
         openHttp.setBackgroundTintList(ColorStateList.valueOf(themeColor));
         openHttp.setTextColor(contrastColor);
         openHttp.setIconTint(ColorStateList.valueOf(contrastColor));
+        if (webHost != null && !webHost.isEmpty()) {
+            openRouterDomain.setVisibility(View.VISIBLE);
+            openRouterDomain.setText("打开 " + webHost);
+            openRouterDomain.setContentDescription("打开路由器后台 " + webHost);
+            ThemeManager.applyTonalButton(openRouterDomain);
+            openRouterDomain.setOnClickListener(v -> {
+                openRouterWebHost(device);
+                dialog.dismiss();
+            });
+        } else {
+            openRouterDomain.setVisibility(View.GONE);
+        }
         // ping / portScan 是 TonalButton 样式（淡主题底 + 主题色文字），
         // XML 默认背景取静态 colorSecondaryContainer 不跟动态主题色，统一走 applyTonalButton 重刷
         ThemeManager.applyTonalButton(ping);
@@ -1335,6 +1403,25 @@ public class DeviceFragment extends Fragment {
         }
     }
 
+    /**
+     * 按路由器域名打开后台（如 http://tplogin.cn）。
+     *
+     * <p>IP 可能因 DHCP/上级路由变化，域名由路由器自己解析，适合作为固定入口。</p>
+     */
+    private void openRouterWebHost(DeviceInfo device) {
+        String host = device.getWebHost();
+        if (host == null || host.trim().isEmpty()) {
+            openHttp(device);
+            return;
+        }
+        String url = "http://" + host.trim();
+        try {
+            UrlOpenHelper.open(requireContext(), url, device.getTitle());
+        } catch (Exception e) {
+            showToast("无法打开路由器后台");
+        }
+    }
+
     private void shareDevice(DeviceInfo device) {
         StringBuilder text = new StringBuilder();
         text.append("设备：").append(device.getTitle() == null ? "未知设备" : device.getTitle());
@@ -1367,8 +1454,174 @@ public class DeviceFragment extends Fragment {
         }
     }
 
+    /** 路由器域名管理：标题栏入口弹窗 */
+    private void showRouterDomainDialog() {
+        if (!isAdded() || getContext() == null) return;
+        ArrayList<RouterDomainStore.Entry> domains =
+                new ArrayList<>(RouterDomainStore.load(requireContext()));
+
+        BottomSheetDialog dialog = new com.networktool.app.util.ThemedBottomSheetDialog(requireContext());
+        View view = LayoutInflater.from(requireContext())
+                .inflate(R.layout.dialog_router_domains, null);
+        dialog.setContentView(view);
+
+        RecyclerView list = view.findViewById(R.id.routerDomainList);
+        TextView empty = view.findViewById(R.id.routerDomainEmpty);
+        MaterialButton add = view.findViewById(R.id.routerDomainAdd);
+        list.setLayoutManager(new LinearLayoutManager(requireContext()));
+
+        Runnable refreshEmpty = () -> {
+            boolean isEmpty = domains.isEmpty();
+            empty.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
+            list.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
+        };
+
+        final RouterDomainAdapter[] adapterRef = new RouterDomainAdapter[1];
+        RouterDomainAdapter adapter = new RouterDomainAdapter(domains,
+                new RouterDomainAdapter.Listener() {
+                    @Override
+                    public void onEdit(int position) {
+                        showRouterDomainEditDialog(domains, position, adapterRef[0], refreshEmpty);
+                    }
+
+                    @Override
+                    public void onDelete(int position) {
+                        confirmDeleteRouterDomain(domains, position, adapterRef[0], refreshEmpty);
+                    }
+                });
+        adapterRef[0] = adapter;
+        list.setAdapter(adapter);
+        refreshEmpty.run();
+
+        add.setOnClickListener(v ->
+                showRouterDomainEditDialog(domains, -1, adapter, refreshEmpty));
+        ThemeManager.applyPrimaryButton(add);
+        BottomSheetHelper.makeExpandable(dialog, 80);
+        dialog.show();
+    }
+
+    /** 删除前二次确认 */
+    private void confirmDeleteRouterDomain(ArrayList<RouterDomainStore.Entry> domains,
+                                           int position, RouterDomainAdapter adapter,
+                                           Runnable refreshEmpty) {
+        if (position < 0 || position >= domains.size()) return;
+        RouterDomainStore.Entry entry = domains.get(position);
+        new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
+                .setTitle("删除路由器域名")
+                .setMessage("确定删除「" + entry.brand + " · " + entry.link + "」吗？\n"
+                        + "下次扫描不再解析该域名。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除", (d, w) -> {
+                    domains.remove(position);
+                    RouterDomainStore.save(requireContext(), domains);
+                    adapter.notifyDataSetChanged();
+                    refreshEmpty.run();
+                    Toast.makeText(requireContext(), "已删除，下次扫描生效",
+                            Toast.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
+    /** 新增/编辑一条路由器域名 */
+    private void showRouterDomainEditDialog(ArrayList<RouterDomainStore.Entry> domains,
+                                            int position, RouterDomainAdapter adapter,
+                                            Runnable refreshEmpty) {
+        if (!isAdded() || getContext() == null) return;
+        boolean editing = position >= 0 && position < domains.size();
+
+        View view = LayoutInflater.from(requireContext())
+                .inflate(R.layout.dialog_router_domain_edit, null);
+        TextInputLayout brandLayout = view.findViewById(R.id.routerBrandLayout);
+        TextInputLayout linkLayout = view.findViewById(R.id.routerLinkLayout);
+        TextInputEditText brandInput = view.findViewById(R.id.routerBrandInput);
+        TextInputEditText linkInput = view.findViewById(R.id.routerLinkInput);
+
+        ThemeManager.applyInputTheme(brandLayout, requireContext());
+        ThemeManager.applyInputTheme(linkLayout, requireContext());
+
+        if (editing) {
+            RouterDomainStore.Entry entry = domains.get(position);
+            brandInput.setText(entry.brand);
+            linkInput.setText(entry.link);
+            brandInput.setSelection(brandInput.length());
+        }
+
+        AlertDialog dialog = new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
+                .setTitle(editing ? "编辑路由器域名" : "添加路由器域名")
+                .setView(view)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    brandLayout.setError(null);
+                    linkLayout.setError(null);
+
+                    String brand = textOf(brandInput);
+                    String link = normalizeRouterDomain(textOf(linkInput));
+                    if (brand.isEmpty()) {
+                        brandLayout.setError("请输入品牌名称");
+                        brandInput.requestFocus();
+                        return;
+                    }
+                    if (link.isEmpty()) {
+                        linkLayout.setError("请输入域名");
+                        linkInput.requestFocus();
+                        return;
+                    }
+                    if (!isValidRouterDomain(link)) {
+                        linkLayout.setError("只填域名，不要带 http:// 或路径");
+                        linkInput.requestFocus();
+                        return;
+                    }
+                    for (int i = 0; i < domains.size(); i++) {
+                        if (i == position) continue;
+                        RouterDomainStore.Entry item = domains.get(i);
+                        if (item.brand.equalsIgnoreCase(brand)
+                                && item.link.equalsIgnoreCase(link)) {
+                            linkLayout.setError("该品牌和域名已经存在");
+                            return;
+                        }
+                    }
+
+                    if (editing) {
+                        domains.set(position, new RouterDomainStore.Entry(brand, link));
+                    } else {
+                        domains.add(new RouterDomainStore.Entry(brand, link));
+                    }
+                    RouterDomainStore.save(requireContext(), domains);
+                    adapter.notifyDataSetChanged();
+                    refreshEmpty.run();
+                    dialog.dismiss();
+                    Toast.makeText(requireContext(), "已保存，下次扫描生效",
+                            Toast.LENGTH_SHORT).show();
+                }));
+        dialog.show();
+    }
+
+    private static String textOf(TextInputEditText input) {
+        if (input == null || input.getText() == null) return "";
+        return input.getText().toString().trim();
+    }
+
+    /** 去掉用户误粘贴的 http:// 和末尾斜杠 */
+    private static String normalizeRouterDomain(String raw) {
+        if (raw == null) return "";
+        String value = raw.trim();
+        value = value.replaceFirst("(?i)^https?://", "");
+        value = value.replaceAll("/+$", "");
+        return value.trim();
+    }
+
+    /** 域名只允许字母、数字、点、横线、下划线；不允许协议、路径和端口 */
+    private static boolean isValidRouterDomain(String domain) {
+        if (domain == null || domain.isEmpty() || domain.length() > 100) return false;
+        if (domain.contains("/") || domain.contains(" ") || domain.contains(":")) return false;
+        return domain.matches("^[A-Za-z0-9._-]+$");
+    }
+
     private void showScanSettingsDialog() {
-        BottomSheetDialog dialog = new BottomSheetDialog(requireContext());
+        BottomSheetDialog dialog = new com.networktool.app.util.ThemedBottomSheetDialog(requireContext());
         View dialogView = LayoutInflater.from(requireContext())
                 .inflate(R.layout.dialog_scan_settings, null);
         dialog.setContentView(dialogView);

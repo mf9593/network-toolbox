@@ -108,7 +108,7 @@ public class WifiDatabaseActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 
@@ -236,7 +236,7 @@ public class WifiDatabaseActivity extends AppCompatActivity {
             passwords = new ArrayList<>();
         }
 
-        BottomSheetDialog dialog = new BottomSheetDialog(this);
+        BottomSheetDialog dialog = new com.networktool.app.util.ThemedBottomSheetDialog(this);
         View view = LayoutInflater.from(this)
                 .inflate(R.layout.bottomsheet_wifi_database, null);
         dialog.setContentView(view);
@@ -355,7 +355,7 @@ public class WifiDatabaseActivity extends AppCompatActivity {
      * 批量清除所有WiFi的空密码
      */
     private void clearEmptyPasswords() {
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("清除空密码")
                 .setMessage("确定要删除所有 WiFi 的空密码记录吗？\n（空密码、\"NONE\" 和开放网络的“空密码”占位记录都会被删除）")
                 .setPositiveButton("确定", (dialog, which) -> {

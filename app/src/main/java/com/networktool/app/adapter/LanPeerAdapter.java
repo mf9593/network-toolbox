@@ -120,6 +120,9 @@ public class LanPeerAdapter extends RecyclerView.Adapter<LanPeerAdapter.PeerView
             }
         }
 
+        // 头像圆形背景跟随主题色（矢量里只保留头/身体/状态点）
+        ThemeManager.applyAvatarBackground(holder.avatarImage);
+
         // 卡片背景跟随主题色：必须走 setCardBackgroundColor，
         // 直接 setBackgroundColor 会把卡片的圆角/描边背景整个替换掉，变成直角
         Context cardCtx = holder.itemView.getContext();
@@ -129,8 +132,7 @@ public class LanPeerAdapter extends RecyclerView.Adapter<LanPeerAdapter.PeerView
             card.setCardBackgroundColor(ThemeManager.getSurfaceColor(cardCtx));
             card.setRadius(16 * cardCtx.getResources().getDisplayMetrics().density);
             card.setStrokeWidth(Math.round(cardCtx.getResources().getDisplayMetrics().density));
-            card.setStrokeColor((ThemeManager.getOnSurfaceVariantColor(cardCtx) & 0x00FFFFFF)
-                    | 0x33000000);
+            card.setStrokeColor(ThemeManager.getOutlineVariantColor(cardCtx));
         } else {
             holder.itemView.setBackgroundColor(ThemeManager.getSurfaceColor(cardCtx));
         }

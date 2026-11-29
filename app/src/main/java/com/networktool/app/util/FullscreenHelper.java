@@ -114,7 +114,7 @@ public final class FullscreenHelper {
             View decor = activity.getWindow().getDecorView();
             decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
             // 状态栏颜色还回去，避免退出后顶部留一条透明带
-            activity.getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(activity));
+            activity.getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(activity));
         }
         fullscreen = false;
     }

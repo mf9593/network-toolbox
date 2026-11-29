@@ -246,7 +246,7 @@ public class OnvifActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 
@@ -566,7 +566,7 @@ public class OnvifActivity extends AppCompatActivity {
 
         portEdit.setText("80");
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("手动添加设备")
                 .setView(dialogView)
                 .setPositiveButton("添加", (dialog, which) -> {
@@ -662,7 +662,7 @@ public class OnvifActivity extends AppCompatActivity {
 
         info.append("\n认证状态: ").append(device.isAuthenticated() ? "已认证" : "未认证");
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("设备详情")
                 .setMessage(info.toString())
                 .setPositiveButton("确定", null)
@@ -709,7 +709,7 @@ public class OnvifActivity extends AppCompatActivity {
             }
         });
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("设备认证")
                 .setMessage("请输入Onvif设备的用户名和密码")
                 .setView(dialogView)
@@ -873,7 +873,7 @@ public class OnvifActivity extends AppCompatActivity {
 
                     layout.addView(input);
 
-                    new MaterialAlertDialogBuilder(OnvifActivity.this)
+                    new com.networktool.app.util.ThemedAlertDialogBuilder(OnvifActivity.this)
                             .setTitle("修改通道名")
                             .setView(layout)
                             .setPositiveButton("确定", (dialog, which) -> {
@@ -966,7 +966,7 @@ public class OnvifActivity extends AppCompatActivity {
         }
 
         // 显示加载提示
-        androidx.appcompat.app.AlertDialog loadingDialog = new MaterialAlertDialogBuilder(this)
+        androidx.appcompat.app.AlertDialog loadingDialog = new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("正在获取OSD配置...")
                 .setView(new android.widget.ProgressBar(this))
                 .setCancelable(false)
@@ -1115,7 +1115,7 @@ public class OnvifActivity extends AppCompatActivity {
         hintText.setTextColor(getColor(android.R.color.tab_indicator_text));
         layout.addView(hintText);
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("修改OSD - " + device.getDisplayName())
                 .setView(layout)
                 .setPositiveButton("应用", (dialog, which) -> {
@@ -1187,7 +1187,7 @@ public class OnvifActivity extends AppCompatActivity {
 
         String[] streamOptions = {"主码流 (高清)", "子码流 (流畅)"};
         
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("选择视频流")
                 .setItems(streamOptions, (dialog, which) -> {
                     boolean useMainStream = (which == 0);
@@ -1351,7 +1351,7 @@ public class OnvifActivity extends AppCompatActivity {
 
         String[] menuArray = menuItems.toArray(new String[0]);
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("设备功能菜单 - " + device.getDisplayName())
                 .setItems(menuArray, (dialog, which) -> {
                     // 根据点击的位置执行对应操作
@@ -1558,7 +1558,7 @@ public class OnvifActivity extends AppCompatActivity {
 
                 mainHandler.post(() -> {
                     scanStatusText.setText("视频配置获取成功");
-                    new MaterialAlertDialogBuilder(this)
+                    new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                             .setTitle("视频配置 - " + device.getDisplayName())
                             .setMessage(displayInfo)
                             .setPositiveButton("确定", null)
@@ -1606,7 +1606,7 @@ public class OnvifActivity extends AppCompatActivity {
             // 显示对话框
             androidx.appcompat.app.AlertDialog[] alertDialog = new androidx.appcompat.app.AlertDialog[1];
 
-            MaterialAlertDialogBuilder dialogBuilder = new MaterialAlertDialogBuilder(this)
+            MaterialAlertDialogBuilder dialogBuilder = new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                     .setTitle("修改视频配置")
                     .setView(scrollView)
                     .setNegativeButton("取消", null)
@@ -2172,7 +2172,7 @@ public class OnvifActivity extends AppCompatActivity {
         AppErrorLogger.logDebug(TAG, "应用视频配置 - 配置Token: " + configToken +
                                ", 编码: " + encoding + ", 分辨率: " + resolution);
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("应用配置")
                 .setMessage("确定要应用以下配置吗？\n\n" +
                         "配置Token: " + configToken + "\n" +
@@ -2219,7 +2219,7 @@ public class OnvifActivity extends AppCompatActivity {
                                     AppErrorLogger.logWarning(TAG, "视频配置应用失败，设备返回错误: " + error);
                                     mainHandler.post(() -> {
                                         scanStatusText.setText("应用视频配置失败");
-                                        new MaterialAlertDialogBuilder(this)
+                                        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                                                 .setTitle("配置失败")
                                                 .setMessage("设备返回错误:\n\n" + error + "\n\n可能原因:\n1. 设备不支持修改此配置\n2. 用户名密码权限不足\n3. 配置Token不正确")
                                                 .setPositiveButton("确定", null)
@@ -2229,7 +2229,7 @@ public class OnvifActivity extends AppCompatActivity {
                                     AppErrorLogger.logDebug(TAG, "视频配置应用成功");
                                     mainHandler.post(() -> {
                                         scanStatusText.setText("视频配置应用成功");
-                                        new MaterialAlertDialogBuilder(this)
+                                        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                                                 .setTitle("配置结果")
                                                 .setMessage("编码: " + encoding + "\n分辨率: " + resolution +
                                                            "\n配置Token: " + configToken + "\n\n配置已成功应用，可能需要几秒生效。")
@@ -2271,7 +2271,7 @@ public class OnvifActivity extends AppCompatActivity {
                     Toast.LENGTH_LONG).show();
             return;
         }
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("重启摄像头")
                 .setMessage("确定要重启此设备吗？\n\n设备将在重启过程中暂时断开连接。")
                 .setPositiveButton("重启", (dialog, which) -> {
@@ -2286,7 +2286,7 @@ public class OnvifActivity extends AppCompatActivity {
      * 标准 ONVIF 默认要求认证，只有显式允许匿名访问的摄像头才可能接受。
      */
     private void showAnonymousRestartDialog(OnvifDevice device) {
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("免登录尝试重启")
                 .setMessage("将不携带用户名和密码，直接向设备发送 ONVIF 重启请求。\n\n"
                         + "注意：大多数摄像头会拒绝匿名请求（401/NotAuthorized），"
@@ -2332,7 +2332,7 @@ public class OnvifActivity extends AppCompatActivity {
                 mainHandler.post(() -> {
                     scanStatusText.setText("设备时间获取成功");
                     // 显示当前设备时间，并询问是否同步
-                    new MaterialAlertDialogBuilder(this)
+                    new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                             .setTitle("同步时间")
                             .setMessage("设备当前时间:\n" + currentTimeInfo +
                                     "\n\n确定要将设备时间与当前系统时间同步吗？")
@@ -2376,7 +2376,7 @@ public class OnvifActivity extends AppCompatActivity {
                         final String errorMsg = error;
                         mainHandler.post(() -> {
                             scanStatusText.setText("时间同步失败");
-                            new MaterialAlertDialogBuilder(this)
+                            new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                                     .setTitle("同步失败")
                                     .setMessage("时间同步失败:\n\n" + errorMsg)
                                     .setPositiveButton("确定", null)
@@ -2385,7 +2385,7 @@ public class OnvifActivity extends AppCompatActivity {
                     } else {
                         mainHandler.post(() -> {
                             scanStatusText.setText("时间同步成功");
-                            new MaterialAlertDialogBuilder(this)
+                            new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                                     .setTitle("同步成功")
                                     .setMessage("设备时间已同步为:\n" + utcTime)
                                     .setPositiveButton("确定", null)
@@ -2439,7 +2439,7 @@ public class OnvifActivity extends AppCompatActivity {
             dnsEdit.setEnabled(!isChecked);
         });
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("修改网络配置")
                 .setView(dialogView)
                 .setPositiveButton("应用配置", (dialog, which) -> {
@@ -2464,7 +2464,7 @@ public class OnvifActivity extends AppCompatActivity {
      * 应用网络配置
      */
     private void applyNetworkConfig(OnvifDevice device, boolean useDhcp, String ip, String subnetMask, String gateway, String dns) {
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("应用网络配置")
                 .setMessage("确定要应用以下网络配置吗？\n\n" +
                         "DHCP: " + (useDhcp ? "开启" : "关闭") + "\n" +
@@ -2495,7 +2495,7 @@ public class OnvifActivity extends AppCompatActivity {
                                 if (error != null && !error.isEmpty()) {
                                     mainHandler.post(() -> {
                                         scanStatusText.setText("应用网络配置失败: " + error);
-                                        new MaterialAlertDialogBuilder(this)
+                                        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                                                 .setTitle("配置失败")
                                                 .setMessage("设备返回错误:\n\n" + error + "\n\n可能原因:\n1. 设备不支持网络配置修改\n2. 用户名密码权限不足\n3. InterfaceToken 不匹配")
                                                 .setPositiveButton("确定", null)
@@ -2504,7 +2504,7 @@ public class OnvifActivity extends AppCompatActivity {
                                 } else {
                                     mainHandler.post(() -> {
                                         scanStatusText.setText("网络配置应用成功，设备正在重启");
-                                        new MaterialAlertDialogBuilder(this)
+                                        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                                                 .setTitle("配置成功")
                                                 .setMessage("网络配置已成功应用，设备正在重启。\n\n请等待设备重启完成后重新扫描。")
                                                 .setPositiveButton("确定", null)
@@ -2515,7 +2515,7 @@ public class OnvifActivity extends AppCompatActivity {
                                 mainHandler.post(() -> {
                                     // 网络配置变更时，设备可能重启网络接口导致响应丢失，但不代表配置失败
                                     scanStatusText.setText("配置已发送，设备正在重启应用...");
-                                    new MaterialAlertDialogBuilder(this)
+                                    new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                                             .setTitle("配置已发送")
                                             .setMessage("网络配置已发送至设备，设备可能正在重启应用配置。\n\n请等待30-60秒后重新扫描设备。\n\n注意：如果IP地址已更改，请使用新IP重新扫描。")
                                             .setPositiveButton("确定", null)
@@ -2527,7 +2527,7 @@ public class OnvifActivity extends AppCompatActivity {
                             mainHandler.post(() -> {
                                 // 网络配置变更时连接断开是预期行为
                                 scanStatusText.setText("配置已发送，设备正在重启应用...");
-                                new MaterialAlertDialogBuilder(this)
+                                new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                                         .setTitle("配置已发送")
                                         .setMessage("网络配置已发送至设备。\n\n由于修改网络配置会导致设备重启，连接已断开。\n请等待30-60秒后重新扫描设备。\n\n注意：如果IP地址已更改，请使用新IP重新扫描。")
                                         .setPositiveButton("确定", null)
@@ -2560,7 +2560,7 @@ public class OnvifActivity extends AppCompatActivity {
                 if (response != null) {
                     mainHandler.post(() -> {
                         scanStatusText.setText("视频配置获取成功");
-                        new MaterialAlertDialogBuilder(this)
+                        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                                 .setTitle("视频编码器配置")
                                 .setMessage(response)
                                 .setPositiveButton("确定", null)
@@ -2602,7 +2602,7 @@ public class OnvifActivity extends AppCompatActivity {
                     
                     mainHandler.post(() -> {
                         scanStatusText.setText("图像设置获取成功");
-                        new MaterialAlertDialogBuilder(this)
+                        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                                 .setTitle("图像设置")
                                 .setMessage(parsedResult)
                                 .setPositiveButton("确定", null)
@@ -2641,7 +2641,7 @@ public class OnvifActivity extends AppCompatActivity {
                 if (response != null) {
                     mainHandler.post(() -> {
                         scanStatusText.setText("视频源获取成功");
-                        new MaterialAlertDialogBuilder(this)
+                        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                                 .setTitle("视频源")
                                 .setMessage(response)
                                 .setPositiveButton("确定", null)
@@ -2682,7 +2682,7 @@ public class OnvifActivity extends AppCompatActivity {
                     
                     mainHandler.post(() -> {
                         scanStatusText.setText("灯光状态获取成功");
-                        new MaterialAlertDialogBuilder(this)
+                        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                                 .setTitle("灯光状态")
                                 .setMessage(parsedResult)
                                 .setPositiveButton("确定", null)
@@ -2912,7 +2912,7 @@ public class OnvifActivity extends AppCompatActivity {
         urlText.setText(rtspUrl);
         urlText.setTextIsSelectable(true);
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("RTSP流地址")
                 .setView(dialogView)
                 .setPositiveButton("预览", (dialog, which) -> {

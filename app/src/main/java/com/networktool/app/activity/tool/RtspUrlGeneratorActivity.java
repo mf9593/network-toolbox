@@ -80,7 +80,7 @@ public class RtspUrlGeneratorActivity extends AppCompatActivity {
 
         // 标题栏是透明的、页面底色走 surface，状态栏不跟着设就会露出主题默认色，
         // 和标题栏拼成两条不同颜色的带子
-        getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+        getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
 
         prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
 
@@ -418,7 +418,7 @@ public class RtspUrlGeneratorActivity extends AppCompatActivity {
 
     private void showBrandPicker() {
         com.google.android.material.bottomsheet.BottomSheetDialog sheet =
-                new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+                new com.networktool.app.util.ThemedBottomSheetDialog(this);
         View content = LayoutInflater.from(this)
                 .inflate(R.layout.dialog_rtsp_brand_picker, null);
         sheet.setContentView(content);

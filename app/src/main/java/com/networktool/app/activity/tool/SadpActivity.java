@@ -164,7 +164,7 @@ public class SadpActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 
@@ -531,7 +531,7 @@ public class SadpActivity extends AppCompatActivity {
             info.append("\n\nRTSP地址:\n").append(device.getRtspUrl());
         }
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("设备详情")
                 .setMessage(info.toString())
                 .setPositiveButton("确定", null)
@@ -552,7 +552,7 @@ public class SadpActivity extends AppCompatActivity {
             "复制IP地址"
         };
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("设备功能菜单 - " + device.getDisplayName())
                 .setItems(menuItems, (dialog, which) -> {
                     switch (which) {
@@ -656,7 +656,7 @@ public class SadpActivity extends AppCompatActivity {
                 final String finalInfo = info.length() > 0 ? info.toString() : "获取设备信息失败";
                 mainHandler.post(() -> {
                     scanStatusText.setText("设备信息获取成功");
-                    new MaterialAlertDialogBuilder(this)
+                    new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                             .setTitle("设备详情 - " + device.getDisplayName())
                             .setMessage(finalInfo)
                             .setPositiveButton("确定", null)
@@ -687,7 +687,7 @@ public class SadpActivity extends AppCompatActivity {
         EditText newPasswordEdit = dialogView.findViewById(R.id.newPasswordEdit);
         EditText confirmPasswordEdit = dialogView.findViewById(R.id.confirmPasswordEdit);
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("修改设备密码")
                 .setView(dialogView)
                 .setPositiveButton("确定", (dialog, which) -> {
@@ -822,7 +822,7 @@ public class SadpActivity extends AppCompatActivity {
         urlText.setText(rtspUrl);
         urlText.setTextIsSelectable(true);
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("RTSP流地址")
                 .setView(dialogView)
                 .setPositiveButton("预览", (dialog, which) -> {
@@ -861,7 +861,7 @@ public class SadpActivity extends AppCompatActivity {
         // 默认使用admin
         usernameEdit.setText("admin");
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("设备认证")
                 .setMessage("请输入海康设备的用户名和密码")
                 .setView(dialogView)
@@ -937,7 +937,7 @@ public class SadpActivity extends AppCompatActivity {
                 this, android.R.layout.simple_spinner_item, resolutions);
         resolutionSpinner.setAdapter(resAdapter);
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("修改视频配置")
                 .setView(dialogView)
                 .setPositiveButton("应用", (dialog, which) -> {
@@ -1040,7 +1040,7 @@ public class SadpActivity extends AppCompatActivity {
      * 显示重启设备对话框
      */
     private void showRestartDialog(SadpDevice device) {
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("重启设备")
                 .setMessage("确定要重启此设备吗？\n\n设备将在重启过程中暂时断开连接。")
                 .setPositiveButton("重启", (dialog, which) -> {
@@ -1098,7 +1098,7 @@ public class SadpActivity extends AppCompatActivity {
             return;
         }
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("同步时间")
                 .setMessage("确定要将设备时间与当前系统时间同步吗？")
                 .setPositiveButton("同步", (dialog, which) -> {

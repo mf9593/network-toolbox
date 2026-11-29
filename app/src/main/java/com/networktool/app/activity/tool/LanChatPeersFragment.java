@@ -593,7 +593,7 @@ public class LanChatPeersFragment extends Fragment implements LanChatManager.OnP
     private void showDeletePeerDialog(LanChatManager.LanPeer peer) {
         if (!isAdded()) return;
 
-        new android.app.AlertDialog.Builder(requireContext())
+        new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
             .setTitle("删除好友")
             .setMessage("确定要删除好友 \"" + peer.getDisplayName() + "\" 吗？")
             .setPositiveButton("删除", (dialog, which) -> {

@@ -98,7 +98,7 @@ public class WifiImportActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 
@@ -138,7 +138,7 @@ public class WifiImportActivity extends AppCompatActivity {
         input.setHint("https://example.com/wifi_data.json");
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("从网络导入")
                 .setMessage("输入WiFi数据文件的URL地址")
                 .setView(input)
@@ -281,7 +281,7 @@ public class WifiImportActivity extends AppCompatActivity {
     }
 
     private void showAllFilesPermissionDialog() {
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("需要文件访问权限")
                 .setMessage("应用内文件浏览器需要“所有文件访问权限”，才能直接浏览 Download 等目录中的 JSON、XML、BAK、ZIP 备份文件。\n\n"
                         + "如果不想授权，也可以继续使用系统文件选择器。")
@@ -328,7 +328,7 @@ public class WifiImportActivity extends AppCompatActivity {
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 openCustomFilePicker();
             } else {
-                new MaterialAlertDialogBuilder(this)
+                new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                         .setTitle("无法读取文件")
                         .setMessage("没有存储读取权限，是否改用系统文件选择器？")
                         .setPositiveButton("使用系统选择器",

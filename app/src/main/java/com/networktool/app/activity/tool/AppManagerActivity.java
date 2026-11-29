@@ -3,19 +3,20 @@ package com.networktool.app.activity.tool;
 import android.os.Bundle;
 import android.os.Build;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.text.TextUtils;
 import android.text.format.Formatter;
 import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
-import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -23,13 +24,14 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.widget.PopupMenu;
 import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.textfield.TextInputLayout;
 import com.networktool.app.R;
 import com.networktool.app.util.ThemeManager;
 
@@ -60,9 +62,9 @@ public class AppManagerActivity extends AppCompatActivity {
     private LinearLayout emptyView;
     private LinearLayout loadingLayout;
     private ProgressBar loadingProgress;
-    private MaterialCardView searchCard;
+    private ProgressBar loadingSpinner;
+    private TextInputLayout searchLayout;
     private EditText searchEditText;
-    private ImageButton clearSearchButton;
 
     private AppAdapter adapter;
     private List<AppInfo> allApps = new ArrayList<>();
@@ -95,7 +97,7 @@ public class AppManagerActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 
@@ -121,11 +123,12 @@ public class AppManagerActivity extends AppCompatActivity {
         emptyView = findViewById(R.id.emptyView);
         loadingLayout = findViewById(R.id.loadingLayout);
         loadingProgress = findViewById(R.id.loadingProgress);
-        searchCard = findViewById(R.id.searchCard);
+        loadingSpinner = findViewById(R.id.loadingSpinner);
+        searchLayout = findViewById(R.id.searchLayout);
         searchEditText = findViewById(R.id.searchEditText);
-        clearSearchButton = findViewById(R.id.clearSearchButton);
 
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
+        applyThemeColors();
 
         // 搜索框监听
         searchEditText.addTextChangedListener(new TextWatcher() {
@@ -138,13 +141,31 @@ public class AppManagerActivity extends AppCompatActivity {
             @Override
             public void afterTextChanged(Editable s) {
                 filterApps(s.toString());
-                clearSearchButton.setVisibility(s.length() > 0 ? View.VISIBLE : View.GONE);
             }
         });
 
-        clearSearchButton.setOnClickListener(v -> searchEditText.setText(""));
 
         Toast.makeText(this, "长按项目打开菜单", Toast.LENGTH_SHORT).show();
+    }
+
+    /** 搜索框、加载进度统一跟随当前主题色 */
+    private void applyThemeColors() {
+        int themeColor = ThemeManager.getThemeColor();
+        int onSurface = ThemeManager.getOnSurfaceColor(this);
+        int onSurfaceVariant = ThemeManager.getOnSurfaceVariantColor(this);
+
+        ThemeManager.applyInputTheme(searchLayout, this);
+
+        if (searchEditText != null) {
+            searchEditText.setTextColor(onSurface);
+            searchEditText.setHintTextColor(onSurfaceVariant);
+        }
+        if (loadingProgress != null) {
+            loadingProgress.setIndeterminateTintList(ColorStateList.valueOf(themeColor));
+        }
+        if (loadingSpinner != null) {
+            loadingSpinner.setIndeterminateTintList(ColorStateList.valueOf(themeColor));
+        }
     }
 
     private void loadApps() {
@@ -158,12 +179,18 @@ public class AppManagerActivity extends AppCompatActivity {
 
             for (PackageInfo pkg : packages) {
                 ApplicationInfo appInfo = pkg.applicationInfo;
+                if (appInfo == null) continue;
 
                 AppInfo info = new AppInfo();
                 info.packageName = pkg.packageName;
                 info.versionName = pkg.versionName;
                 info.versionCode = pkg.versionCode;
-                info.name = pm.getApplicationLabel(appInfo).toString();
+                // 有些应用（尤其系统组件）没有可读标签，不能直接把 null/空串塞给列表；
+                // 取不到名称时退回包名，避免出现空白标题。
+                CharSequence label = appInfo.loadLabel(pm);
+                String appName = label == null ? "" : label.toString().trim();
+                if (appName.isEmpty()) appName = pkg.packageName;
+                info.name = appName;
                 info.icon = pm.getApplicationIcon(appInfo);
                 info.isSystemApp = (appInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
                 info.sourceDir = appInfo.sourceDir;
@@ -273,10 +300,24 @@ public class AppManagerActivity extends AppCompatActivity {
         @Override
         public void onBindViewHolder(ViewHolder holder, int position) {
             AppInfo app = apps.get(position);
+            android.content.Context context = holder.itemView.getContext();
 
-            holder.titleText.setText(app.name);
+            holder.titleText.setText(TextUtils.isEmpty(app.name)
+                    ? app.packageName : app.name);
             holder.subtitleText.setText(app.packageName);
             holder.iconImage.setImageDrawable(app.icon);
+
+            // 明确设置文字颜色，避免卡片背景切主题后标题与背景撞色/发白
+            holder.titleText.setTextColor(ThemeManager.getOnSurfaceColor(context));
+            holder.subtitleText.setTextColor(ThemeManager.getOnSurfaceVariantColor(context));
+            holder.infoText.setTextColor(ThemeManager.getOnSurfaceVariantColor(context));
+
+            // 卡片背景、描边和大小标签统一跟随主题，避免 Material 默认紫灰 / 硬编码橙绿
+            MaterialCardView card = (MaterialCardView) holder.itemView;
+            ThemeManager.setupResultCard(card, context);
+            card.setStrokeColor(ThemeManager.getOutlineVariantColor(context));
+            card.setStrokeWidth(Math.max(1,
+                    Math.round(context.getResources().getDisplayMetrics().density)));
 
             // 设置应用信息
             StringBuilder info = new StringBuilder();
@@ -285,17 +326,13 @@ public class AppManagerActivity extends AppCompatActivity {
             info.append(" | 更新时间 ").append(app.lastUpdateTime);
             holder.infoText.setText(info.toString());
 
-            // 设置大小标签颜色
-            int bgColor, strokeColor;
-            if (app.isSystemApp) {
-                bgColor = 0x73fb8c00; // 橙色
-                strokeColor = 0xfffb8c00;
-            } else {
-                bgColor = 0x7643a047; // 绿色
-                strokeColor = 0xff43a047;
-            }
-            holder.sizeCard.setCardBackgroundColor(bgColor);
-            holder.sizeCard.setStrokeColor(strokeColor);
+            // 大小标签使用统一的主题徽标色
+            holder.sizeCard.setCardBackgroundColor(
+                    ThemeManager.getBadgeSurfaceColor(context));
+            holder.sizeCard.setStrokeColor(
+                    ThemeManager.getBadgeStrokeColor(context));
+            holder.sizeText.setTextColor(
+                    ThemeManager.getBadgeTextColor(context));
             holder.sizeText.setText(app.sizeText);
 
             // 点击显示详情
@@ -303,7 +340,7 @@ public class AppManagerActivity extends AppCompatActivity {
 
             // 长按显示菜单
             holder.itemView.setOnLongClickListener(v -> {
-                showAppMenu(app, v);
+                showAppMenu(app);
                 return true;
             });
         }
@@ -348,7 +385,7 @@ public class AppManagerActivity extends AppCompatActivity {
         info.append("\n[更新时间] ").append(app.lastUpdateTime);
         info.append("\n[类型] ").append(app.isSystemApp ? "系统应用" : "用户应用");
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setIcon(app.icon)
                 .setTitle("应用信息")
                 .setMessage(info.toString())
@@ -357,40 +394,62 @@ public class AppManagerActivity extends AppCompatActivity {
     }
 
     /**
-     * 显示应用菜单
+     * 显示应用长按菜单：底部弹窗，应用信息头 + 操作行，和页面卡片风格一致。
      */
-    private void showAppMenu(AppInfo app, View anchor) {
-        PopupMenu popup = new PopupMenu(this, anchor);
-        popup.getMenu().add("打开应用");
-        popup.getMenu().add("应用详情");
-        popup.getMenu().add("分享应用");
-        popup.getMenu().add("提取应用");
-        popup.getMenu().add("复制包名");
+    private void showAppMenu(AppInfo app) {
+        BottomSheetDialog dialog = new com.networktool.app.util.ThemedBottomSheetDialog(this);
+        View content = LayoutInflater.from(this)
+                .inflate(R.layout.dialog_app_actions, null);
+        dialog.setContentView(content);
 
-        popup.setOnMenuItemClickListener(item -> {
-            String title = item.getTitle().toString();
-            switch (title) {
-                case "打开应用":
-                    openApp(app.packageName);
-                    break;
-                case "应用详情":
-                    openAppSettings(app.packageName);
-                    break;
-                case "分享应用":
-                    shareApp(app);
-                    break;
-                case "提取应用":
-                    extractApp(app);
-                    break;
-                case "复制包名":
-                    copyToClipboard(app.packageName);
-                    Toast.makeText(this, "包名已复制", Toast.LENGTH_SHORT).show();
-                    break;
-            }
-            return true;
+        ImageView icon = content.findViewById(R.id.appActionIcon);
+        TextView title = content.findViewById(R.id.appActionTitle);
+        TextView packageName = content.findViewById(R.id.appActionPackage);
+        LinearLayout list = content.findViewById(R.id.appActionList);
+
+        icon.setImageDrawable(app.icon);
+        title.setText(app.name);
+        packageName.setText(app.packageName);
+
+        addAppAction(list, dialog, R.drawable.ic_login, "打开应用",
+                () -> openApp(app.packageName));
+        addAppAction(list, dialog, R.drawable.ic_info, "应用信息",
+                () -> showAppDetails(app));
+        addAppAction(list, dialog, R.drawable.ic_settings, "应用详情",
+                () -> openAppSettings(app.packageName));
+        addAppAction(list, dialog, R.drawable.ic_share, "分享应用",
+                () -> shareApp(app));
+        addAppAction(list, dialog, R.drawable.ic_export, "提取应用",
+                () -> extractApp(app));
+        addAppAction(list, dialog, R.drawable.ic_copy, "复制包名", () -> {
+            copyToClipboard(app.packageName);
+            Toast.makeText(this, "包名已复制", Toast.LENGTH_SHORT).show();
         });
 
-        popup.show();
+        dialog.show();
+    }
+
+    private void addAppAction(LinearLayout list, BottomSheetDialog dialog,
+                              int iconRes, String label, Runnable action) {
+        View row = LayoutInflater.from(this)
+                .inflate(R.layout.item_app_action, list, false);
+        ImageView icon = row.findViewById(R.id.appActionRowIcon);
+        TextView text = row.findViewById(R.id.appActionRowLabel);
+
+        icon.setImageResource(iconRes);
+        icon.setImageTintList(ColorStateList.valueOf(
+                ThemeManager.getAccessibleThemeColor(this)));
+        text.setText(label);
+        text.setTextColor(ThemeManager.getOnSurfaceColor(this));
+        row.setOnClickListener(v -> {
+            dialog.dismiss();
+            try {
+                action.run();
+            } catch (Exception e) {
+                Toast.makeText(this, "操作失败", Toast.LENGTH_SHORT).show();
+            }
+        });
+        list.addView(row);
     }
 
     private void openApp(String packageName) {

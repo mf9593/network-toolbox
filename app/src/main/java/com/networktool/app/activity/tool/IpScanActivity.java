@@ -22,6 +22,7 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.networktool.app.R;
 import com.networktool.app.util.AppErrorLogger;
+import com.networktool.app.util.DownloadDirManager;
 import com.networktool.app.util.NetworkUtils;
 import com.networktool.app.util.ThemeManager;
 
@@ -177,7 +178,7 @@ public class IpScanActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
     
@@ -204,12 +205,19 @@ public class IpScanActivity extends AppCompatActivity {
         }
 
         try {
-            File filesDir = getExternalFilesDir(null);
-            if (filesDir == null) {
-                filesDir = getFilesDir();
+            // 优先存到公共的 Download/网络工具箱，方便在文件管理器里找到。
+            // Android 11+ 没有「所有文件访问」权限时直接写公共目录会失败，退回应用专属目录。
+            File saveDir = DownloadDirManager.getInstance(this).getDownloadDir();
+            boolean usePublicDir = saveDir.isDirectory() && saveDir.canWrite();
+            if (usePublicDir && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                usePublicDir = android.os.Environment.isExternalStorageManager();
             }
-            File saveFile = new File(filesDir, "IP扫描结果.json");
-            
+            if (!usePublicDir) {
+                File externalDir = getExternalFilesDir(null);
+                saveDir = externalDir != null ? externalDir : getFilesDir();
+            }
+            File saveFile = new File(saveDir, "IP扫描结果.json");
+
             JSONArray jsonArray = new JSONArray();
             for (Map.Entry<String, Boolean> entry : scanResults.entrySet()) {
                 JSONObject obj = new JSONObject();
@@ -217,12 +225,17 @@ public class IpScanActivity extends AppCompatActivity {
                 obj.put("online", entry.getValue());
                 jsonArray.put(obj);
             }
-            
+
             try (FileWriter writer = new FileWriter(saveFile)) {
                 writer.write(jsonArray.toString(2));
             }
-            
-            Toast.makeText(this, "已保存到: " + saveFile.getAbsolutePath(), Toast.LENGTH_LONG).show();
+
+            if (usePublicDir) {
+                Toast.makeText(this, "已保存到: " + saveFile.getAbsolutePath(), Toast.LENGTH_LONG).show();
+            } else {
+                Toast.makeText(this, "未开启「所有文件访问」，已保存到应用目录: "
+                        + saveFile.getAbsolutePath(), Toast.LENGTH_LONG).show();
+            }
         } catch (IOException | JSONException e) {
             AppErrorLogger.logError(TAG, "保存扫描结果失败: " + e.getMessage(), e);
             Toast.makeText(this, "保存失败: " + e.getMessage(), Toast.LENGTH_SHORT).show();
@@ -338,6 +351,33 @@ public class IpScanActivity extends AppCompatActivity {
             
             currentRow.addView(cell);
         }
+
+        // 最后一行不足 10 格时补空白格，避免 250~255 被 weight 拉宽
+        int filled = currentRow.getChildCount();
+        for (int i = filled; i < 10; i++) {
+            currentRow.addView(createBlankCell());
+        }
+    }
+
+    /**
+     * 补位空白格：和 IP 单元格同样的宽度/高度/间距，但不显示文字、不可点击。
+     * 这样最后一行 250~255 不会因为 weight 少而把宽度拉满。
+     */
+    private View createBlankCell() {
+        TextView cell = (TextView) LayoutInflater.from(this)
+                .inflate(R.layout.item_ip_grid, null);
+        cell.setText("");
+        cell.setClickable(false);
+        cell.setFocusable(false);
+        // 占位格要能看见，不能和页面底色混在一起；用和离线 IP 格完全相同的灰色
+        cell.setBackgroundColor(getResources().getColor(
+                android.R.color.darker_gray, getTheme()));
+        cell.setAlpha(1f);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, 120);
+        params.weight = 1;
+        params.setMargins(2, 2, 2, 2);
+        cell.setLayoutParams(params);
+        return cell;
     }
 
     /**
@@ -368,7 +408,7 @@ public class IpScanActivity extends AppCompatActivity {
         Boolean online = scanResults.get(ip);
         boolean isOnline = online != null && online;
         if (!isOnline) {
-            new MaterialAlertDialogBuilder(this)
+            new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                     .setTitle("IP: " + ip)
                     .setMessage("状态：离线\n没有探测到该地址的在线设备。")
                     .setPositiveButton("复制IP", (dialog, which) -> copyIp(ip))
@@ -452,7 +492,7 @@ public class IpScanActivity extends AppCompatActivity {
             }
             message.append("\n提示：80 / 8080 等 Web 端口开放，大概率可以打开网页后台。");
         }
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("IP: " + ip)
                 .setMessage(message.toString())
                 .setPositiveButton("打开网页", (dialog, which) -> openWebPage(bestWebUrl(ip, ports)))
@@ -586,7 +626,7 @@ public class IpScanActivity extends AppCompatActivity {
 
     /** 标题栏帮助：说明扫描范围与点击行为 */
     private void showHelpDialog() {
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("IP 扫描说明")
                 .setMessage("· 起始/结束 IP 段：按第 3 段网段扫描，"
                         + "例如 192.168.1.1 ~ 192.168.2.254 会扫描 192.168.1.x 和 192.168.2.x，"

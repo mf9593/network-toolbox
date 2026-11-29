@@ -148,7 +148,7 @@ public class WebDebugActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 
@@ -244,7 +244,7 @@ public class WebDebugActivity extends AppCompatActivity {
     }
 
     private void showHelpDialog() {
-        BottomSheetDialog dialog = new BottomSheetDialog(this);
+        BottomSheetDialog dialog = new com.networktool.app.util.ThemedBottomSheetDialog(this);
         View view = LayoutInflater.from(this)
                 .inflate(R.layout.bottomsheet_web_debug_help, null);
         dialog.setContentView(view);

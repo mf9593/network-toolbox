@@ -238,6 +238,7 @@ public class ChatMessageAdapter extends RecyclerView.Adapter<ChatMessageAdapter.
             // 我发送的消息
             holder.myAvatar.setVisibility(View.VISIBLE);
             holder.myAvatar.setImageResource(R.drawable.ic_user_online); // 设置默认头像
+            ThemeManager.applyAvatarBackground(holder.myAvatar);
             holder.senderAvatar.setVisibility(View.GONE);
 
             // 发送消息靠右对齐
@@ -263,6 +264,7 @@ public class ChatMessageAdapter extends RecyclerView.Adapter<ChatMessageAdapter.
             // 接收的消息
             holder.senderAvatar.setVisibility(View.VISIBLE);
             holder.senderAvatar.setImageResource(R.drawable.ic_user_online); // 设置默认头像
+            ThemeManager.applyAvatarBackground(holder.senderAvatar);
             holder.myAvatar.setVisibility(View.GONE);
 
             // 接收消息靠左对齐

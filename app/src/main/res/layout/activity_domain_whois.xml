@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:background="?attr/colorSurface"
+    android:background="?android:attr/colorBackground"
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:fitsSystemWindows="true">
@@ -62,10 +62,17 @@
                     android:id="@+id/resultTextView"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:padding="12dp"
-                    android:textSize="14sp"
+                    android:background="@android:color/transparent"
+                    android:focusable="true"
+                    android:focusableInTouchMode="true"
                     android:fontFamily="monospace"
-                    android:text="查询结果将显示在这里..." />
+                    android:lineSpacingExtra="2dp"
+                    android:longClickable="true"
+                    android:padding="12dp"
+                    android:text="查询结果将显示在这里..."
+                    android:textColor="?attr/colorOnSurface"
+                    android:textIsSelectable="true"
+                    android:textSize="14sp" />
             </ScrollView>
         </com.google.android.material.card.MaterialCardView>
 

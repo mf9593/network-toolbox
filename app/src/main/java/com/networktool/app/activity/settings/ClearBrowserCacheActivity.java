@@ -55,7 +55,7 @@ public class ClearBrowserCacheActivity extends AppCompatActivity {
             getWindow().setDecorFitsSystemWindows(false);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+            getWindow().setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         }
     }
 
@@ -194,7 +194,7 @@ public class ClearBrowserCacheActivity extends AppCompatActivity {
         if (cbFormData.isChecked()) message.append("• 表单数据\n");
         if (cbPasswords.isChecked()) message.append("• 已保存的密码\n");
 
-        new MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("确认清理")
                 .setMessage(message.toString())
                 .setPositiveButton("清理", (dialog, which) -> clearSelectedCache())

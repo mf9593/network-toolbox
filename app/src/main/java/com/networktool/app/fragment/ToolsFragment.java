@@ -24,6 +24,7 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.networktool.app.R;
 import com.networktool.app.activity.tool.AppManagerActivity;
 import com.networktool.app.activity.tool.DnsActivity;
+import com.networktool.app.activity.tool.DnsLookupActivity;
 import com.networktool.app.activity.tool.DnsReverseActivity;
 import com.networktool.app.activity.tool.DomainWhoisActivity;
 import com.networktool.app.activity.tool.HttpDebugActivity;
@@ -265,6 +266,7 @@ public class ToolsFragment extends Fragment
         List<ToolItem> dns = new ArrayList<>();
         dns.add(new ToolItem("DNS 优选", R.drawable.ic_dns, "对比公共 DNS 的响应延迟", this::onDnsOptimize));
         dns.add(new ToolItem("DNS 反查", R.drawable.ic_dns_reverse, "根据 IP 查询关联域名", this::onDnsReverse));
+        dns.add(new ToolItem("域名解析", R.drawable.ic_net_protocol, "nslookup 域名解析，可指定 DNS", this::onDnsLookup));
         dns.add(new ToolItem("域名查询", R.drawable.ic_scan_search, "查询域名 Whois 与注册信息", this::onDomainWhois));
         dns.add(new ToolItem("IP 计算器", R.drawable.ic_ipcalculator, "子网掩码与网段计算", this::onIpCalculator));
         categories.add(new Category("域名与 DNS", dns));
@@ -484,7 +486,7 @@ public class ToolsFragment extends Fragment
         if (index > 0) actions.add("上移");
         if (index < favorites.size() - 1) actions.add("下移");
         actions.add("移出常用");
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+        new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
                 .setTitle(title)
                 .setItems(actions.toArray(new String[0]), (dialog, which) -> {
                     String action = actions.get(which);
@@ -776,6 +778,10 @@ public class ToolsFragment extends Fragment
 
     private void onDnsReverse(ToolItem tool) {
         open(DnsReverseActivity.class);
+    }
+
+    private void onDnsLookup(ToolItem tool) {
+        open(DnsLookupActivity.class);
     }
 
     private void onIpCalculator(ToolItem tool) {

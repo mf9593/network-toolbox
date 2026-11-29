@@ -96,6 +96,18 @@
         app:icon="@drawable/ic_browser" />
 
     <com.google.android.material.button.MaterialButton
+        android:id="@+id/openRouterDomainButton"
+        style="@style/Widget.NetworkTool.Button.TonalButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_2"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="打开路由器后台"
+        android:visibility="gone"
+        app:icon="@drawable/ic_router" />
+
+    <com.google.android.material.button.MaterialButton
         android:id="@+id/onvifDebugButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

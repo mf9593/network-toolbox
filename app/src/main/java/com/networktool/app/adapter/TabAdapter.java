@@ -63,9 +63,11 @@ public class TabAdapter extends RecyclerView.Adapter<TabAdapter.TabViewHolder> {
         holder.tabTitleText.setText(tab.getDisplayTitle());
         holder.tabUrlText.setText(tab.getUrl() != null ? tab.getUrl() : "新标签页");
         
-        // 高亮当前选中的标签页
+        // 高亮当前选中的标签页：用中性灰，不跟随主题色（弹窗背景已经是纯白/纯黑）
         if (position == currentTabIndex) {
-            holder.itemView.setBackgroundColor(ThemeManager.getThemeColor() & 0x15000000);
+            holder.itemView.setBackgroundColor(
+                    ThemeManager.isDarkMode(holder.itemView.getContext())
+                            ? 0x22FFFFFF : 0x14000000);
         } else {
             holder.itemView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         }

@@ -5,12 +5,6 @@
     android:height="48dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
-
-    <!-- 背景圆形 -->
-    <path
-        android:fillColor="?attr/colorPrimary"
-        android:pathData="M24,24m-22,0a22,22 0,1 1,44 0a22,22 0,1 1,-44 0" />
-
     <!-- 头部 -->
     <path
         android:fillColor="?attr/colorOnPrimary"

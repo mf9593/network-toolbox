@@ -64,6 +64,10 @@
 
     <!-- 通知权限（Android 13+ 必需） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 应用管理需要枚举全部已安装应用；否则 Android 11+ 包可见性会过滤掉微信等应用 -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
 
     <!-- Android 11+ 包可见性：不加 <queries> 时 resolveActivity() 只能看到
          本应用和少数系统包，连系统「添加网络」和浏览器都会解析为 null -->
@@ -280,6 +284,12 @@
         <!-- DNS反查工具 -->
         <activity
             android:name="com.networktool.app.activity.tool.DnsReverseActivity"
+            android:exported="false"
+            android:parentActivityName="com.networktool.app.activity.MainActivity" />
+
+        <!-- 域名解析（nslookup） -->
+        <activity
+            android:name="com.networktool.app.activity.tool.DnsLookupActivity"
             android:exported="false"
             android:parentActivityName="com.networktool.app.activity.MainActivity" />
 

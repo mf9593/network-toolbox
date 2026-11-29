@@ -2,7 +2,7 @@
 
 一款面向 Android 平台的本地网络调试与诊断工具，采用 Java + Material Design 3 开发，无需 Root。
 
-> 当前版本：2.1.1 (211)
+> 当前版本：2.1.6 (216)
 >
 > 下载：<https://github.com/mf9593/network-toolbox/releases/latest>
 

@@ -15,7 +15,7 @@ import androidx.fragment.app.Fragment;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
-import com.google.android.material.switchmaterial.SwitchMaterial;
+import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.textfield.TextInputEditText;
 import com.networktool.app.R;
 import com.networktool.app.util.AppErrorLogger;
@@ -44,7 +44,7 @@ public class LanChatDiscoverFragment extends Fragment {
     private TextView localUidText;
     private TextView localPortText;
     private TextInputEditText usernameInput;
-    private SwitchMaterial showSenderIpSwitch;
+    private MaterialSwitch showSenderIpSwitch;
     private MaterialButton saveSettingsButton;
     private MaterialButton clearHistoryButton;
     private TextInputEditText addIpInput;
@@ -101,6 +101,7 @@ public class LanChatDiscoverFragment extends Fragment {
         localPortText = view.findViewById(R.id.localPortText);
         usernameInput = view.findViewById(R.id.usernameInput);
         showSenderIpSwitch = view.findViewById(R.id.showSenderIpSwitch);
+        ThemeManager.applySwitchTheme(showSenderIpSwitch);
         saveSettingsButton = view.findViewById(R.id.saveSettingsButton);
         clearHistoryButton = view.findViewById(R.id.clearHistoryButton);
         addIpInput = view.findViewById(R.id.addIpInput);
@@ -219,7 +220,7 @@ public class LanChatDiscoverFragment extends Fragment {
     }
 
     private void clearChatHistory() {
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+        new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
                 .setTitle("清除聊天记录")
                 .setMessage("确定要清除所有聊天记录吗？此操作不可恢复。")
                 .setPositiveButton("确定", (dialog, which) -> {

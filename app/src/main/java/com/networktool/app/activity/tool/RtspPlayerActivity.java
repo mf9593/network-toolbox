@@ -26,6 +26,7 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.textfield.TextInputEditText;
 import com.networktool.app.R;
 import com.networktool.app.player.RtspPlayer;
@@ -198,6 +199,7 @@ public class RtspPlayerActivity extends AppCompatActivity {
         setupVolumeControls();
         setupAspectControl();
         setupProtocolChips();
+        applyInputSurfaceTheme();
         applySystemInsets();
 
         // 设置设备名称
@@ -438,6 +440,42 @@ public class RtspPlayerActivity extends AppCompatActivity {
         muteBtn.setImageTintList(android.content.res.ColorStateList.valueOf(
                 muted ? ThemeManager.getAccessibleThemeColor(this) : Color.WHITE));
         muteBtn.setContentDescription(muted ? "已静音，点击恢复" : "静音");
+    }
+
+    /* ==================== 输入页层级与配色 ==================== */
+
+    /**
+     * 输入页层级：
+     * 页面底色（colorBackground，约 5.5%）< 协议卡片（surface，约 8.6%）
+     * < RTSP 地址卡片（surfaceContainerHigh，约 9.4%/12.5%）。
+     * 两张卡片都加 1dp 描边，输入区比页面更明显，文字仍然用 onSurface 保证可读。
+     */
+    private void applyInputSurfaceTheme() {
+        MaterialCardView urlCard = findViewById(R.id.urlCard);
+        MaterialCardView protocolCard = findViewById(R.id.protocolCard);
+        int outline = ThemeManager.getOutlineVariantColor(this);
+
+        styleInputCard(urlCard,
+                ThemeManager.getSurfaceContainerHighColor(this), outline);
+        styleInputCard(protocolCard,
+                ThemeManager.getSurfaceColor(this), outline);
+
+        if (rtspUrlEditText != null) {
+            rtspUrlEditText.setTextColor(ThemeManager.getOnSurfaceColor(this));
+            rtspUrlEditText.setHintTextColor(
+                    ThemeManager.getOnSurfaceVariantColor(this));
+        }
+        if (pasteUrlBtn != null) {
+            pasteUrlBtn.setTextColor(ThemeManager.getAccessibleThemeColor(this));
+        }
+    }
+
+    private void styleInputCard(MaterialCardView card, int background, int outline) {
+        if (card == null) return;
+        card.setCardBackgroundColor(background);
+        card.setStrokeColor(outline);
+        card.setStrokeWidth(dp(1));
+        card.setCardElevation(0);
     }
 
     /* ==================== 传输协议选项样式 ==================== */
@@ -686,7 +724,7 @@ public class RtspPlayerActivity extends AppCompatActivity {
     private void applyStatusBarForInput() {
         android.view.Window window = getWindow();
         if (window == null) return;
-        window.setStatusBarColor(ThemeManager.getSurfaceBaseColor(this));
+        window.setStatusBarColor(ThemeManager.getPageBackgroundColor(this));
         androidx.core.view.WindowInsetsControllerCompat controller =
                 androidx.core.view.WindowCompat.getInsetsController(window, window.getDecorView());
         if (controller != null) {
@@ -966,7 +1004,7 @@ public class RtspPlayerActivity extends AppCompatActivity {
         android.widget.TextView hint = content.findViewById(R.id.authHint);
         if (hint != null) hint.setText(reason);
 
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("需要登录信息")
                 .setView(content)
                 .setNegativeButton("取消", null)
@@ -1019,7 +1057,7 @@ public class RtspPlayerActivity extends AppCompatActivity {
     /** 非鉴权类失败：把原因完整展示出来，方便判断是端口不通还是路径不对 */
     private void showReasonDialog(String title, String reason) {
         if (isFinishing() || isDestroyed()) return;
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle(title)
                 .setMessage(reason + "\n\n地址：" + streamUrl)
                 .setNegativeButton("关闭", null)
