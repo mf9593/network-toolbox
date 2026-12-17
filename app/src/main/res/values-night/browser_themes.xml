@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.DesktopBrowser" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/db_brand_primary</item>
+        <item name="colorOnPrimary">@color/db_on_primary</item>
+        <item name="colorPrimaryContainer">@color/db_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/db_on_primary_container</item>
+        <item name="colorSurface">@color/db_surface</item>
+        <item name="colorOnSurface">@color/db_on_surface</item>
+        <item name="colorSurfaceVariant">@color/db_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/db_on_surface_variant</item>
+        <item name="colorOutline">@color/db_outline</item>
+        <item name="colorSurfaceContainer">@color/db_dialog_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/db_dialog_surface</item>
+        <item name="colorSurfaceContainerHighest">@color/db_dialog_surface</item>
+        <!-- 关掉 M3 的「海拔叠色」：否则白底会被主色染成淡蓝，看起来不像主题色 -->
+        <item name="elevationOverlayEnabled">false</item>
+
+        <item name="android:windowBackground">@color/db_surface</item>
+        <item name="android:statusBarColor">@color/db_surface_variant</item>
+        <item name="android:navigationBarColor">@color/db_surface</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+    </style>
+</resources>

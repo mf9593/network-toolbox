@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 全屏时的悬浮「退出全屏」按钮底：半透明圆，浮在网页上也能看清 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#8A000000" />
+</shape>

@@ -1,0 +1,380 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/db_surface"
+    android:orientation="vertical">
+
+    <!-- 顶部：标签条 + omnibox 工具条 + 进度条（对齐 Chromium chrome/android 的布局） -->
+    <LinearLayout
+        android:id="@+id/toolbar_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/db_surface_variant"
+        android:elevation="3dp"
+        android:orientation="vertical">
+
+        <!-- 标签条 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:paddingEnd="2dp">
+
+            <!-- 无痕模式角标：只有无痕窗口显示 -->
+            <TextView
+                android:id="@+id/incognito_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="2dp"
+                android:background="@drawable/db_bg_incognito_badge"
+                android:paddingStart="8dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="3dp"
+                android:text="@string/db_incognito_badge"
+                android:textColor="?attr/colorOnPrimaryContainer"
+                android:textSize="11sp"
+                android:visibility="gone" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/tab_strip"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clipToPadding="false"
+                android:overScrollMode="never"
+                android:scrollbars="none" />
+
+            <ImageButton
+                android:id="@+id/btn_new_tab"
+                style="@style/Widget.DesktopBrowser.IconButton"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:contentDescription="@string/db_new_tab"
+                android:src="@drawable/db_ic_add" />
+        </LinearLayout>
+
+        <!-- 工具条 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp">
+
+            <ImageButton
+                android:id="@+id/btn_back"
+                style="@style/Widget.DesktopBrowser.IconButton"
+                android:contentDescription="@string/db_back"
+                android:src="@drawable/db_ic_back" />
+
+            <ImageButton
+                android:id="@+id/btn_forward"
+                style="@style/Widget.DesktopBrowser.IconButton"
+                android:contentDescription="@string/db_forward"
+                android:src="@drawable/db_ic_forward" />
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1">
+
+                <EditText
+                    android:id="@+id/url_bar"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/db_bg_omnibox"
+                    android:importantForAutofill="no"
+                    android:hint="@string/db_url_hint"
+                    android:imeOptions="actionGo"
+                    android:inputType="textUri"
+                    android:maxLines="1"
+                    android:paddingStart="34dp"
+                    android:paddingEnd="72dp"
+                    android:selectAllOnFocus="true"
+                    android:singleLine="true"
+                    android:textAppearance="@style/TextAppearance.DesktopBrowser.Omnibox"
+                    android:textCursorDrawable="@null" />
+
+                <ImageView
+                    android:id="@+id/url_icon"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_gravity="start|center_vertical"
+                    android:layout_marginStart="12dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/db_ic_globe" />
+
+                <!-- 收藏（星标）：未收藏空心、已收藏实心，点击切换 -->
+                <ImageButton
+                    android:id="@+id/btn_bookmark"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:layout_gravity="end|center_vertical"
+                    android:layout_marginEnd="36dp"
+                    android:background="@drawable/db_bg_icon_ripple"
+                    android:contentDescription="@string/db_bookmark"
+                    android:padding="6dp"
+                    android:scaleType="center"
+                    android:src="@drawable/db_ic_star_outline" />
+
+                <ImageButton
+                    android:id="@+id/btn_reload"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:layout_gravity="end|center_vertical"
+                    android:layout_marginEnd="2dp"
+                    android:background="@drawable/db_bg_icon_ripple"
+                    android:contentDescription="@string/db_reload"
+                    android:padding="7dp"
+                    android:scaleType="center"
+                    android:src="@drawable/db_ic_reload" />
+            </FrameLayout>
+
+            <!-- 首页：回到起始页（全屏入口已移到更多菜单） -->
+            <ImageButton
+                android:id="@+id/btn_home"
+                style="@style/Widget.DesktopBrowser.IconButton"
+                android:contentDescription="@string/db_home"
+                android:src="@drawable/db_ic_home" />
+
+            <ImageButton
+                android:id="@+id/btn_menu"
+                style="@style/Widget.DesktopBrowser.IconButton"
+                android:contentDescription="@string/db_menu"
+                android:src="@drawable/db_ic_more" />
+        </LinearLayout>
+
+        <ProgressBar
+            android:id="@+id/progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:background="@android:color/transparent"
+            android:max="100"
+            android:progress="0"
+            android:progressTint="?attr/colorPrimary"
+            android:visibility="invisible" />
+    </LinearLayout>
+
+    <!-- 网页区域 + 右下角缩略图（画布超出可视区时可拖动定位） -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <!-- 网页区域（放大后画布超出屏幕时支持单指拖动查看被裁切的部分） -->
+        <com.networktool.app.browser.PanLayout
+            android:id="@+id/content"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/db_page_background">
+
+            <ProgressBar
+                android:id="@+id/loading"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_gravity="center"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
+        </com.networktool.app.browser.PanLayout>
+
+        <com.networktool.app.browser.MiniMapView
+            android:id="@+id/minimap"
+            android:layout_width="104dp"
+            android:layout_height="76dp"
+            android:layout_gravity="bottom|end"
+            android:layout_marginEnd="12dp"
+            android:layout_marginBottom="12dp"
+            android:visibility="gone" />
+
+        <!-- 全屏退出按钮：固定在屏幕右下角，浮在缩略图上方（不随网页画布滚动） -->
+        <ImageButton
+            android:id="@+id/btn_exit_fullscreen"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_gravity="bottom|end"
+            android:layout_marginEnd="12dp"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/db_bg_fullscreen_exit"
+            android:contentDescription="@string/db_exit_fullscreen"
+            android:elevation="6dp"
+            android:padding="11dp"
+            android:scaleType="center"
+            android:src="@drawable/db_ic_fullscreen_exit"
+            app:tint="#FFFFFF"
+            android:visibility="gone" />
+
+        <!-- 加载失败面板：代替「只弹一个 toast」，给出原因、建议和可点的下一步 -->
+        <ScrollView
+            android:id="@+id/error_panel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="?attr/colorSurface"
+            android:clickable="true"
+            android:fillViewport="true"
+            android:focusable="true"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingStart="24dp"
+                android:paddingTop="32dp"
+                android:paddingEnd="24dp"
+                android:paddingBottom="24dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/db_error_title"
+                    android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
+                    android:textColor="?attr/colorOnSurface" />
+
+                <TextView
+                    android:id="@+id/error_url"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:ellipsize="middle"
+                    android:gravity="center_horizontal"
+                    android:singleLine="true"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/error_reason"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:gravity="center_horizontal"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/error_hint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_horizontal"
+                    android:lineSpacingExtra="3dp"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="13sp"
+                    android:visibility="gone"
+                    tools:visibility="visible"
+                    tools:text="可能是域名换了地址，或当前网络/DNS 把它拦截了。可以换一个网络、关掉代理或 VPN 再试。" />
+
+                <TextView
+                    android:id="@+id/error_code"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:ellipsize="end"
+                    android:gravity="center_horizontal"
+                    android:singleLine="true"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/error_retry"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:singleLine="true"
+                        android:text="@string/db_error_retry" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/error_http"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:singleLine="true"
+                        android:text="@string/db_error_use_http" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/error_copy"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:singleLine="true"
+                        android:text="@string/db_error_copy_link" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/error_external"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:singleLine="true"
+                        android:text="@string/db_error_other_browser" />
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/error_ssl_retry"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="12dp"
+                    android:ellipsize="end"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:singleLine="true"
+                    android:text="@string/db_error_ignore_ssl_retry"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/error_settings"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="4dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:singleLine="true"
+                    android:text="@string/db_error_open_settings" />
+            </LinearLayout>
+        </ScrollView>
+    </FrameLayout>
+</LinearLayout>

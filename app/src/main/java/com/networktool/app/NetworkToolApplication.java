@@ -44,6 +44,18 @@ public class NetworkToolApplication extends Application {
         // 页面显示时把布局里残留的默认强调色换成用户选的主题色
         registerThemeTinter();
         
+        // 内置浏览器运行日志（闪退记录、WebView 崩溃补录）
+        try {
+            com.networktool.app.browser.BrowserLog.INSTANCE.init(this);
+        } catch (Throwable ignored) {
+        }
+
+        // 旧版内置浏览器（已移除）的书签/历史一次性迁移到新版浏览器
+        try {
+            com.networktool.app.browser.BrowserDataMigration.INSTANCE.migrate(this);
+        } catch (Throwable ignored) {
+        }
+
         // 仅注册全局崩溃捕获，不再记录网络/调试日志
         registerGlobalExceptionHandler();
 
@@ -68,6 +80,10 @@ public class NetworkToolApplication extends Application {
                     @Override
                     public void onActivityResumed(android.app.Activity activity) {
                         if (activity == null) return;
+                        // 内置浏览器使用自己的 Chrome 配色，不参与主 App 的主题色调和
+                        if (activity.getClass().getName().startsWith("com.networktool.app.browser.")) {
+                            return;
+                        }
                         android.view.View decor = activity.getWindow() == null
                                 ? null : activity.getWindow().getDecorView();
                         if (decor == null) return;

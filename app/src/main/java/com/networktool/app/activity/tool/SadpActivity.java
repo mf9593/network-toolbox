@@ -42,6 +42,7 @@ import com.networktool.app.model.SadpDevice;
 import com.networktool.app.util.AppErrorLogger;
 import com.networktool.app.util.DebugLogger;
 import com.networktool.app.util.FullscreenHelper;
+import com.networktool.app.util.LanNetworkHelper;
 import com.networktool.app.util.NetworkUtils;
 import com.networktool.app.util.ThemeManager;
 
@@ -317,12 +318,12 @@ public class SadpActivity extends AppCompatActivity {
 
     /**
      * 开始扫描SADP设备
-     * 
-     * 使用海康威视SADP协议，通过UDP多播搜索设备
-     * 关键点：
-     * 1. 使用临时 UDP Socket 发送 SADP 多播探测，接收设备的单播响应
-     * 2. 探测消息发送到 239.255.255.250:37020
-     * 3. 解析XML响应中的DeviceSN等字段
+     *
+     * 使用海康威视SADP协议，通过UDP多播搜索设备。
+     *
+     * <p>插网线时普通 socket 只会走默认网络（WiFi / 移动数据），有线网段的
+     * SADP 设备收不到探测。这里按每个有线 / WiFi 网络各起一个线程，
+     * socket 先绑定到对应网络再发多播，并且额外补发一次定向广播。</p>
      */
     private void startScan() {
         if (isScanning) return;
@@ -335,114 +336,52 @@ public class SadpActivity extends AppCompatActivity {
         adapter.setDevices(deviceList);
 
         executorService.execute(() -> {
-            DatagramSocket socket = null;
             try {
-                // 使用临时 UDP 端口发送多播探测，设备会以单播响应回来源端口
-                // 用 MulticastSocket（普通 DatagramSocket 没有 setTimeToLive），
-                // 把组播 TTL 抬到 4：同网段必然能收到；家用路由器如果开了
-                // IGMP 代理 / 组播转发，还能穿过一层三层设备到相邻网段。
-                java.net.MulticastSocket multicastSocket = new java.net.MulticastSocket();
-                multicastSocket.setTimeToLive(4);
-                multicastSocket.setBroadcast(true);
-                multicastSocket.setSoTimeout(500);
-                socket = multicastSocket;
-                InetAddress multicastGroup = InetAddress.getByName("239.255.255.250");
-                
-                // 构建SADP探测消息（XML格式）
-                String xmlMessage = 
+                String xmlMessage =
                     "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n" +
                     "<Probe>\r\n" +
                     "<Uuid>" + java.util.UUID.randomUUID().toString() + "</Uuid>\r\n" +
                     "<Types>inquiry</Types>\r\n" +
                     "</Probe>";
-                
-                byte[] probeData = xmlMessage.getBytes(StandardCharsets.UTF_8);
-                
-                // 发送到多播地址
-                DatagramPacket sendPacket = new DatagramPacket(probeData, probeData.length, multicastGroup, 37020);
-                socket.send(sendPacket);
-                Log.d(TAG, "SADP探测已发送");
+                final byte[] probeData = xmlMessage.getBytes(StandardCharsets.UTF_8);
+                final long deadline = System.currentTimeMillis() + 5000;
+                final java.util.Set<String> seenSerialNumbers =
+                        java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+                final java.util.List<SadpDevice> foundDevices =
+                        java.util.Collections.synchronizedList(new java.util.ArrayList<>());
 
-                // 等待500ms后再次发送
-                Thread.sleep(500);
-                socket.send(sendPacket);
-                Log.d(TAG, "SADP探测已重发");
-                
-                // 接收响应
-                int deviceCount = 0;
-                long startTime = System.currentTimeMillis();
-                long scanTimeout = 5000; // 5秒超时
-                
-                // 用于去重的序列号集合
-                java.util.Set<String> seenSerialNumbers = new java.util.HashSet<>();
-                
-                byte[] receiveBuffer = new byte[8192];
-                
-                while ((System.currentTimeMillis() - startTime) < scanTimeout && deviceCount < 100) {
-                    try {
-                        DatagramPacket receivePacket = new DatagramPacket(receiveBuffer, receiveBuffer.length);
-                        socket.receive(receivePacket);
-                        
-                        String responseStr = new String(receivePacket.getData(), 0, receivePacket.getLength(), StandardCharsets.UTF_8);
-                        String senderIp = receivePacket.getAddress().getHostAddress();
-                        
-                        // 只处理私有IP
-                        if (!isPrivateIP(senderIp)) {
-                            continue;
-                        }
-                        
-                        // 检查是否是SADP响应（包含DeviceSN）
-                        if (!responseStr.contains("DeviceSN")) {
-                            continue;
-                        }
-                        
-                        Log.d(TAG, "收到SADP响应，来自: " + senderIp);
-                        
-                        // 解析XML字段
-                        String serialNumber = extractXmlValue(responseStr, "DeviceSN");
-                        if (serialNumber == null || serialNumber.isEmpty()) {
-                            continue;
-                        }
-                        
-                        // 去重
-                        if (seenSerialNumbers.contains(serialNumber)) {
-                            continue;
-                        }
-                        seenSerialNumbers.add(serialNumber);
-                        
-                        // 构建设备对象
-                        SadpDevice device = new SadpDevice();
-                        device.setSerialNumber(serialNumber);
-                        device.setIpAddress(senderIp);
-                        device.setModel(extractXmlValue(responseStr, "DeviceModel"));
-                        device.setMacAddress(extractXmlValue(responseStr, "MacAddress"));
-                        
-                        // 解析端口
-                        String portStr = extractXmlValue(responseStr, "DevicePort");
+                java.util.List<LanNetworkHelper.LanNetwork> lanNetworks =
+                        LanNetworkHelper.getLanNetworks(SadpActivity.this);
+
+                if (lanNetworks.isEmpty()) {
+                    // 没枚举到有线 / WiFi 时沿用默认网络
+                    scanSadpOnNetwork(null, probeData, deadline, seenSerialNumbers, foundDevices);
+                } else {
+                    java.util.List<Thread> workers = new java.util.ArrayList<>();
+                    for (LanNetworkHelper.LanNetwork lan : lanNetworks) {
+                        Thread worker = new Thread(
+                                () -> scanSadpOnNetwork(lan, probeData, deadline,
+                                        seenSerialNumbers, foundDevices),
+                                "sadp-" + lan.getLabel());
+                        worker.start();
+                        workers.add(worker);
+                    }
+                    long joinUntil = deadline + 1000;
+                    for (Thread worker : workers) {
+                        long remaining = joinUntil - System.currentTimeMillis();
+                        if (remaining <= 0) break;
                         try {
-                            device.setPort(Integer.parseInt(portStr));
-                        } catch (NumberFormatException e) {
-                            device.setPort(80);
+                            worker.join(remaining);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            break;
                         }
-                        
-                        device.setOnline(true);
-                        
-                        final SadpDevice finalDevice = device;
-                        mainHandler.post(() -> {
-                            adapter.addDevice(finalDevice);
-                            deviceCountText.setText(adapter.getItemCount() + " 个设备");
-                        });
-                        deviceCount++;
-                        
-                        Log.d(TAG, "发现设备: IP=" + senderIp + ", 序列号=" + serialNumber);
-                        
-                    } catch (java.net.SocketTimeoutException e) {
-                        // 超时，继续循环
                     }
                 }
 
-                final int finalCount = deviceCount;
+                final int finalCount = foundDevices.size();
                 mainHandler.post(() -> {
+                    deviceCountText.setText(adapter.getItemCount() + " 个设备");
                     if (finalCount == 0) {
                         scanStatusText.setText("未发现海康设备");
                         emptyView.setVisibility(View.VISIBLE);
@@ -451,7 +390,8 @@ public class SadpActivity extends AppCompatActivity {
                         scanStatusText.setText("发现 " + finalCount + " 个海康设备");
                         emptyView.setVisibility(View.GONE);
                         recyclerView.setVisibility(View.VISIBLE);
-                        Toast.makeText(SadpActivity.this, "发现 " + finalCount + " 个设备", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(SadpActivity.this,
+                                "发现 " + finalCount + " 个设备", Toast.LENGTH_SHORT).show();
                     }
                     scanProgressBar.setVisibility(View.GONE);
                     scanButton.setEnabled(true);
@@ -467,14 +407,126 @@ public class SadpActivity extends AppCompatActivity {
                     isScanning = false;
                     Toast.makeText(SadpActivity.this, "扫描失败: " + e.getMessage(), Toast.LENGTH_SHORT).show();
                 });
-            } finally {
-                if (socket != null) {
-                    socket.close();
-                }
             }
         });
     }
-    
+
+    /** 在单个网络（或 null = 默认网络）上发送 SADP 探测并接收响应 */
+    private void scanSadpOnNetwork(LanNetworkHelper.LanNetwork lan,
+                                   byte[] probeData,
+                                   long deadline,
+                                   java.util.Set<String> seenSerialNumbers,
+                                   java.util.List<SadpDevice> foundDevices) {
+        java.net.MulticastSocket socket = null;
+        try {
+            socket = new java.net.MulticastSocket(null);
+            socket.setReuseAddress(true);
+            if (lan != null) {
+                LanNetworkHelper.bindSocket(lan, socket);
+                LanNetworkHelper.bindLocal(lan, socket, 0);
+            } else {
+                socket.bind(new java.net.InetSocketAddress(0));
+            }
+            socket.setTimeToLive(4);
+            socket.setBroadcast(true);
+            socket.setSoTimeout(500);
+            if (lan != null) {
+                LanNetworkHelper.setMulticastInterface(socket, lan);
+            }
+
+            InetAddress multicastGroup = InetAddress.getByName("239.255.255.250");
+            DatagramPacket sendPacket = new DatagramPacket(
+                    probeData, probeData.length, multicastGroup, 37020);
+
+            // 有线网络里有些设备只回广播、不回多播，补发一次定向广播
+            InetAddress broadcast = null;
+            if (lan != null && lan.ipv4 != null) {
+                broadcast = LanNetworkHelper.broadcastAddress(lan.ipv4, lan.prefixLength);
+            }
+
+            socket.send(sendPacket);
+            sendBroadcastProbe(socket, probeData, broadcast);
+            Log.d(TAG, "SADP探测已发送: " + (lan == null ? "默认网络" : lan.getLabel()));
+
+            Thread.sleep(500);
+            socket.send(sendPacket);
+            sendBroadcastProbe(socket, probeData, broadcast);
+            Log.d(TAG, "SADP探测已重发: " + (lan == null ? "默认网络" : lan.getLabel()));
+
+            byte[] receiveBuffer = new byte[8192];
+            while (System.currentTimeMillis() < deadline && foundDevices.size() < 100) {
+                DatagramPacket receivePacket =
+                        new DatagramPacket(receiveBuffer, receiveBuffer.length);
+                try {
+                    socket.receive(receivePacket);
+                } catch (java.net.SocketTimeoutException e) {
+                    continue;
+                }
+
+                String responseStr = new String(receivePacket.getData(), 0,
+                        receivePacket.getLength(), StandardCharsets.UTF_8);
+                String senderIp = receivePacket.getAddress().getHostAddress();
+
+                // 只处理私有IP
+                if (!isPrivateIP(senderIp)) {
+                    continue;
+                }
+                // 检查是否是SADP响应（包含DeviceSN）
+                if (!responseStr.contains("DeviceSN")) {
+                    continue;
+                }
+
+                String serialNumber = extractXmlValue(responseStr, "DeviceSN");
+                if (serialNumber == null || serialNumber.isEmpty()) {
+                    continue;
+                }
+                if (!seenSerialNumbers.add(serialNumber)) {
+                    continue;
+                }
+
+                SadpDevice device = new SadpDevice();
+                device.setSerialNumber(serialNumber);
+                device.setIpAddress(senderIp);
+                device.setModel(extractXmlValue(responseStr, "DeviceModel"));
+                device.setMacAddress(extractXmlValue(responseStr, "MacAddress"));
+
+                String portStr = extractXmlValue(responseStr, "DevicePort");
+                try {
+                    device.setPort(Integer.parseInt(portStr));
+                } catch (NumberFormatException e) {
+                    device.setPort(80);
+                }
+                device.setOnline(true);
+                foundDevices.add(device);
+
+                mainHandler.post(() -> {
+                    adapter.addDevice(device);
+                    deviceCountText.setText(adapter.getItemCount() + " 个设备");
+                });
+
+                Log.d(TAG, "发现设备: IP=" + senderIp + ", 序列号=" + serialNumber
+                        + ", 网络=" + (lan == null ? "默认" : lan.getLabel()));
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "SADP扫描失败(" + (lan == null ? "默认网络" : lan.getLabel()) + "): "
+                    + e.getMessage(), e);
+        } finally {
+            if (socket != null) {
+                socket.close();
+            }
+        }
+    }
+
+    private void sendBroadcastProbe(java.net.MulticastSocket socket, byte[] probeData,
+                                    InetAddress broadcast) {
+        if (broadcast == null) return;
+        try {
+            socket.send(new DatagramPacket(probeData, probeData.length, broadcast, 37020));
+        } catch (Exception e) {
+            Log.w(TAG, "发送SADP广播失败: " + e.getMessage());
+        }
+    }
+
     /**
      * 判断是否是私有IP
      */

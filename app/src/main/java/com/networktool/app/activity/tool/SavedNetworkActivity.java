@@ -565,7 +565,7 @@ public class SavedNetworkActivity extends AppCompatActivity {
         info.append("状态: ").append(network.isCurrentNetwork() ? "当前连接" : "已保存");
 
         androidx.appcompat.app.AlertDialog.Builder builder =
-                new androidx.appcompat.app.AlertDialog.Builder(this)
+                new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                         .setTitle("网络详情")
                         .setMessage(info.toString())
                         .setPositiveButton("确定", null);
@@ -581,7 +581,7 @@ public class SavedNetworkActivity extends AppCompatActivity {
     private void showNetworkOptions(SavedNetworkModel network) {
         String[] options = {"查看详情", "忘记此网络"};
 
-        new androidx.appcompat.app.AlertDialog.Builder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle(network.getSsid())
                 .setItems(options, (dialog, which) -> {
                     if (which == 0) {
@@ -600,7 +600,7 @@ public class SavedNetworkActivity extends AppCompatActivity {
      * 所以借同一个 shell 身份直接调系统的 {@code IWifiManager.forget}。</p>
      */
     private void forgetNetwork(SavedNetworkModel network) {
-        new androidx.appcompat.app.AlertDialog.Builder(this)
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("忘记网络")
                 .setMessage("确定要忘记网络 \"" + network.getSsid()
                         + "\" 吗？系统保存的密码会一起删除。")

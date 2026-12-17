@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设置页的分组标题（渲染 / 显示 / 外观 …），Chrome 设置页同款蓝色小节标题 -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/section_title"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingStart="20dp"
+    android:paddingTop="18dp"
+    android:paddingEnd="20dp"
+    android:paddingBottom="6dp"
+    android:textColor="?attr/colorPrimary"
+    android:textSize="13sp"
+    android:textStyle="bold" />

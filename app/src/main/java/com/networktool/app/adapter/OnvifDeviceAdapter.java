@@ -128,6 +128,31 @@ public class OnvifDeviceAdapter extends RecyclerView.Adapter<OnvifDeviceAdapter.
     }
 
     /**
+     * 新增或更新设备
+     *
+     * 扫描过程中设备是陆续出现的：已存在（UUID 或 IP 相同）就原位刷新，
+     * 否则追加到列表末尾。用于实时显示扫描进度。
+     *
+     * @param device 发现的设备
+     */
+    public void upsertDevice(OnvifDevice device) {
+        if (device == null) return;
+        for (int i = 0; i < deviceList.size(); i++) {
+            OnvifDevice d = deviceList.get(i);
+            boolean sameUuid = d.getUuid() != null && d.getUuid().equals(device.getUuid());
+            boolean sameIp = d.getIpAddress() != null
+                    && d.getIpAddress().equals(device.getIpAddress());
+            if (sameUuid || sameIp) {
+                deviceList.set(i, device);
+                notifyItemChanged(i);
+                return;
+            }
+        }
+        deviceList.add(device);
+        notifyItemInserted(deviceList.size() - 1);
+    }
+
+    /**
      * 更新单个设备
      *
      * 根据UUID查找设备并更新，只刷新对应项。

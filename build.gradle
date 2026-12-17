@@ -16,6 +16,8 @@ plugins {
     // Android Gradle Plugin 8.7.3
     // apply false 表示不应用到根项目，只声明版本供子模块使用
     id 'com.android.application' version '8.7.3' apply false
+    // 内置浏览器（来自 desktopbrowser 项目）使用 Kotlin
+    id 'org.jetbrains.kotlin.android' version '2.2.20' apply false
 }
 
 /**

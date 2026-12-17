@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="{{DARK}}">
+<head>
+<meta charset="utf-8">
+<title>新标签页</title>
+<meta name="viewport" content="width={{VIEWPORT}}">
+<style>
+  :root {
+    --bg: #f6f8fb;
+    --card: #ffffff;
+    --text: #202124;
+    --sub: #5f6368;
+    --line: #dadce0;
+    --brand: #1a73e8;
+  }
+  /* 深色：App 设置里选「深色」时会加 .dark 类（WebView 的 prefers-color-scheme
+     跟的是系统而不是 App 主题，只靠媒体查询会在「App 深色 + 系统浅色」时失效） */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1b1c1e;
+      --card: #26282b;
+      --text: #e3e3e3;
+      --sub: #9aa0a6;
+      --line: #3c4043;
+      --brand: #8ab4f8;
+    }
+  }
+  html.dark {
+    --bg: #1b1c1e;
+    --card: #26282b;
+    --text: #e3e3e3;
+    --sub: #9aa0a6;
+    --line: #3c4043;
+    --brand: #8ab4f8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Roboto", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 120px 24px 60px; }
+  .logo { display: flex; align-items: center; justify-content: center; gap: 14px; margin-bottom: 10px; }
+  .logo svg { width: 46px; height: 46px; }
+  .logo h1 { font-size: 34px; font-weight: 600; margin: 0; letter-spacing: 1px; }
+  .tagline { text-align: center; color: var(--sub); font-size: 15px; margin-bottom: 38px; }
+  form { display: flex; align-items: center; background: var(--card); border: 1px solid var(--line);
+         border-radius: 26px; padding: 0 8px 0 20px; height: 52px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  form:focus-within { border-color: var(--brand); box-shadow: 0 2px 8px rgba(26,115,232,.25); }
+  form svg { width: 20px; height: 20px; fill: var(--sub); flex: none; }
+  input {
+    flex: 1; border: 0; outline: 0; background: transparent; color: var(--text);
+    font-size: 16px; padding: 0 14px; height: 100%; font-family: inherit;
+  }
+  button {
+    border: 0; background: var(--brand); color: #fff; height: 38px; padding: 0 20px;
+    border-radius: 20px; font-size: 14px; cursor: pointer; font-family: inherit;
+    /* 按钮文字永远不换行：手机宽度下按钮会被挤窄，折行会让高度对不齐 */
+    flex: none; white-space: nowrap;
+  }
+  .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; margin-top: 46px; }
+  a.tile {
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    padding: 16px 6px; border-radius: 14px; text-decoration: none; color: var(--text);
+    background: transparent; transition: background .15s;
+  }
+  a.tile:hover { background: rgba(26,115,232,.08); }
+  .badge {
+    width: 48px; height: 48px; border-radius: 14px; display: flex; align-items: center;
+    justify-content: center; font-size: 20px; font-weight: 600; color: #fff;
+  }
+  .name {
+    font-size: 13px; color: var(--sub);
+    max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .foot { margin-top: 64px; text-align: center; color: var(--sub); font-size: 13px; line-height: 1.9; }
+  .foot b { color: var(--brand); font-weight: 600; }
+  .foot a { color: var(--brand); text-decoration: none; }
+  .foot a:hover { text-decoration: underline; }
+  /* 手机宽度（强制缩放关闭）下缩小间距、网格改 4 列，否则 6 列会把标签挤到折行 */
+  @media (max-width: 480px) {
+    .wrap { padding: 56px 16px 40px; }
+    .logo h1 { font-size: 26px; }
+    .tagline { font-size: 13px; margin-bottom: 28px; }
+    form { height: 48px; padding: 0 6px 0 14px; }
+    input { padding: 0 10px; font-size: 15px; }
+    button { padding: 0 14px; font-size: 13px; }
+    .grid { grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 32px; }
+    .badge { width: 42px; height: 42px; font-size: 18px; border-radius: 12px; }
+    .foot { margin-top: 40px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="logo">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#1a73e8" stroke-width="1.6">
+      <rect x="2" y="3.5" width="20" height="13" rx="2"/>
+      <path d="M8 20h8M12 16.5V20"/>
+    </svg>
+    <h1>电脑浏览器</h1>
+  </div>
+  <div class="tagline">{{TAGLINE}}</div>
+
+  <form onsubmit="return go(event)">
+    <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
+    <input id="q" type="text" placeholder="搜索或输入网址" autocomplete="off">
+    <button type="submit">搜索</button>
+  </form>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="foot">
+    <div>{{MODE}}</div>
+    <div>双指放大只改变视觉大小，不改变网页排版；电脑模式桌面分辨率：1600×900 / 1920×1080 / 2560×1080 / 3840×1080 / 自适应</div>
+    <div><a href="https://test.desktopbrowser/">内置测试页 · 横向 / 竖向滚动检测</a></div>
+  </div>
+</div>
+
+<script>
+  var sites = [
+    { n: '百度',   u: 'https://www.baidu.com',      c: '#2932e1', t: '百' },
+    { n: '必应',   u: 'https://cn.bing.com',        c: '#0d6efd', t: 'B'  },
+    { n: '知乎',   u: 'https://www.zhihu.com',      c: '#0066ff', t: '知' },
+    { n: '哔哩哔哩', u: 'https://www.bilibili.com',  c: '#fb7299', t: 'B'  },
+    { n: '淘宝',   u: 'https://www.taobao.com',     c: '#ff5000', t: '淘' },
+    { n: '微博',   u: 'https://weibo.com',          c: '#e6162d', t: '微' },
+    { n: 'GitHub', u: 'https://github.com',         c: '#24292f', t: 'G'  },
+    { n: '网易云', u: 'https://music.163.com',      c: '#c20c0c', t: '云' },
+    { n: '豆瓣',   u: 'https://www.douban.com',     c: '#2e963d', t: '豆' },
+    { n: '京东',   u: 'https://www.jd.com',         c: '#e1251b', t: '京' },
+    { n: '掘金',   u: 'https://juejin.cn',          c: '#1e80ff', t: '掘' },
+    { n: 'CSDN',   u: 'https://www.csdn.net',       c: '#fc5531', t: 'C'  }
+  ];
+  var grid = document.getElementById('grid');
+  sites.forEach(function (s) {
+    var a = document.createElement('a');
+    a.className = 'tile';
+    a.href = s.u;
+    a.innerHTML = '<div class="badge" style="background:' + s.c + '">' + s.t +
+                  '</div><div class="name">' + s.n + '</div>';
+    grid.appendChild(a);
+  });
+
+  function go(e) {
+    e.preventDefault();
+    var v = document.getElementById('q').value.trim();
+    if (!v) return false;
+    if (/^(https?:\/\/|about:|file:)/i.test(v)) {
+      location.href = v;
+    } else if (/^[\w-]+(\.[\w-]+)+(\/.*)?$/.test(v) && v.indexOf(' ') < 0) {
+      location.href = 'https://' + v;
+    } else {
+      location.href = 'https://cn.bing.com/search?q=' + encodeURIComponent(v);
+    }
+    return false;
+  }
+  document.getElementById('q').focus();
+</script>
+</body>
+</html>

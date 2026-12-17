@@ -5,7 +5,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 
-import com.networktool.app.activity.tool.WebViewActivity;
+import com.networktool.app.browser.MainActivity;
 
 /**
  * 网址打开方式统一入口。
@@ -62,10 +62,7 @@ public final class UrlOpenHelper {
         }
         try {
             if (MODE_INTERNAL.equals(getMode(context))) {
-                Intent intent = new Intent(context, WebViewActivity.class);
-                intent.putExtra(WebViewActivity.EXTRA_URL, url);
-                intent.putExtra(WebViewActivity.EXTRA_TITLE, title);
-                context.startActivity(intent);
+                openInternal(context, url, title);
             } else {
                 openExternal(context, url);
             }
@@ -93,12 +90,34 @@ public final class UrlOpenHelper {
     }
 
     private static void fallbackInternal(Context context, String url) {
+        openInternal(context, url, "网页");
+    }
+
+    /**
+     * 用内置浏览器打开指定地址。
+     *
+     * <p>内置浏览器已替换为 desktopbrowser 项目：通过 ACTION_VIEW + data 传入地址，
+     * 浏览器自己的 onNewIntent 会新开一个标签页。</p>
+     */
+    public static void openInternal(Context context, String url, String title) {
+        if (context == null) return;
         try {
-            Intent intent = new Intent(context, WebViewActivity.class);
-            intent.putExtra(WebViewActivity.EXTRA_URL, url);
-            intent.putExtra(WebViewActivity.EXTRA_TITLE, "网页");
+            Intent intent = new Intent(context, MainActivity.class);
+            if (url != null && !url.isEmpty()) {
+                intent.setAction(Intent.ACTION_VIEW);
+                intent.setData(Uri.parse(url));
+            }
+            if (!(context instanceof android.app.Activity)) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
             context.startActivity(intent);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            AppErrorLogger.logError("UrlOpenHelper", "打开内置浏览器失败", e);
         }
+    }
+
+    /** 打开内置浏览器首页（不带地址） */
+    public static void openBrowser(Context context) {
+        openInternal(context, null, null);
     }
 }

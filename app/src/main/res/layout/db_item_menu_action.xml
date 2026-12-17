@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 菜单里的一行动作：整行可点，单行不换行；高度压到 44dp 让弹出菜单更紧凑 -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/action_title"
+    android:layout_width="match_parent"
+    android:layout_height="44dp"
+    android:background="?attr/selectableItemBackground"
+    android:ellipsize="end"
+    android:gravity="center_vertical"
+    android:paddingStart="20dp"
+    android:paddingEnd="20dp"
+    android:singleLine="true"
+    android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
+    android:textColor="?attr/colorOnSurface" />

@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="zh" class="{{DARK}} {{MODE_CLASS}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width={{VIEWPORT}}">
+<title>内置测试页 · 显示与交互自检</title>
+<style>
+  :root{
+    color-scheme: light;
+    --bg:#fff; --fg:#202124; --sub:#5f6368; --line:#dadce0; --card:#f8f9fa; --hover:#f1f3f4;
+    --pri:#1a73e8; --pri-fg:#fff; --ok:#188038; --bad:#d93025; --warn:#e37400;
+    --chip:#e8f0fe; --chip-fg:#174ea6;
+  }
+  html.dark{
+    color-scheme: dark;
+    --bg:#1f1f1f; --fg:#e3e3e3; --sub:#9aa0a6; --line:#3c4043; --card:#2a2a2a; --hover:#333;
+    --pri:#8ab4f8; --pri-fg:#202124; --ok:#81c995; --bad:#f28b82; --warn:#fdd663;
+    --chip:#394457; --chip-fg:#c6dafc;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; background:var(--bg); color:var(--fg);
+    font:14px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans SC",sans-serif; }
+  /* 关键：桌面模式整页固定按 1200px 桌面宽度排版。
+     1280 桌面排版下刚好铺满；980 的「电脑模式」会横向溢出 → 右边被裁掉。
+     手机模式（html.mobile）改按屏宽自适应，网格折叠，避免窄屏横向溢出。 */
+  .wrap{ width:1200px; margin:0 auto; padding:24px 20px 40px; }
+  html.mobile .wrap{ width:auto; max-width:100%; }
+  html.mobile .stats{ grid-template-columns:repeat(2,minmax(0,1fr)); }
+  html.mobile .grid2{ grid-template-columns:minmax(0,1fr); }
+  html.mobile .cards{ grid-template-columns:repeat(2,minmax(0,1fr)); }
+  html.mobile .cols{ grid-template-columns:minmax(0,1fr); }
+  html.mobile .modal{ width:calc(100vw - 40px); }
+  html.mobile input[type=range]{ width:140px; }
+  html.mobile th, html.mobile td{ word-break:break-word; }
+
+  h1{ font-size:22px; margin:0 0 4px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  h2{ font-size:16px; margin:30px 0 10px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  h2 .tag{ font-size:12px; font-weight:400; color:var(--sub); border:1px solid var(--line);
+    border-radius:10px; padding:1px 8px; }
+  h3{ font-size:14px; margin:0 0 6px; }
+  .lead{ color:var(--sub); margin:0 0 10px; }
+  .mono{ font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; }
+
+  .chip{ display:inline-flex; align-items:center; gap:6px; font-size:12px; padding:2px 10px;
+    border-radius:12px; background:var(--chip); color:var(--chip-fg); border:1px solid transparent; }
+  .chip.ok{ background:transparent; color:var(--ok); border-color:var(--ok); }
+  .chip.bad{ background:transparent; color:var(--bad); border-color:var(--bad); }
+
+  /* 顶部模式切换 */
+  .topbar{ display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+    background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin:14px 0; }
+  .seg{ display:flex; border:1px solid var(--line); border-radius:20px; overflow:hidden; }
+  .seg button{ border:0; background:transparent; color:var(--fg); padding:6px 14px; font-size:13px; cursor:pointer; }
+  .seg button.on{ background:var(--pri); color:var(--pri-fg); }
+
+  .stats{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin:14px 0 6px; }
+  .stat{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+  .stat b{ display:block; font-size:18px; font-weight:600; }
+  .stat span{ color:var(--sub); font-size:12px; }
+
+  .verdict{ margin-top:10px; padding:10px 12px; border-radius:12px; border:1px solid var(--line);
+    background:var(--card); font-size:13px; }
+  .verdict.pass{ border-color:var(--ok); }
+  .verdict.fail{ border-color:var(--bad); }
+  .verdict .k{ font-weight:600; }
+
+  .grid2{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+  /* 网格子项允许收缩：否则 nowrap 省略号长串会把 1fr 轨道撑出容器导致横向溢出 */
+  .stats > *, .grid2 > *, .cards > *, .cols > *{ min-width:0; }
+  .box{ border:1px solid var(--line); border-radius:14px; background:var(--card); padding:14px; }
+  .box .hint{ color:var(--sub); font-size:12px; margin-top:8px; }
+
+  button.btn{ font:inherit; font-size:13px; padding:8px 14px; border-radius:10px; cursor:pointer;
+    border:1px solid var(--line); background:var(--bg); color:var(--fg); }
+  button.btn:hover{ background:var(--hover); }
+  button.btn.pri{ background:var(--pri); color:var(--pri-fg); border-color:transparent; }
+  button.btn[disabled]{ opacity:.4; cursor:not-allowed; }
+  .row{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:8px 0; }
+  label.ck{ display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
+  input[type=text], select{ font:inherit; font-size:13px; padding:7px 10px; border-radius:10px;
+    border:1px solid var(--line); background:var(--bg); color:var(--fg); }
+  input[type=range]{ width:180px; }
+  /* 开关 */
+  .sw{ position:relative; width:46px; height:26px; border-radius:13px; background:var(--line);
+    border:0; cursor:pointer; transition:background .15s; flex:0 0 46px; }
+  .sw i{ position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:10px;
+    background:#fff; transition:left .15s; box-shadow:0 1px 2px rgba(0,0,0,.3); }
+  .sw.on{ background:var(--pri); }
+  .sw.on i{ left:23px; }
+
+  /* Tabs */
+  .tabs{ display:flex; gap:4px; border-bottom:1px solid var(--line); margin-bottom:10px; }
+  .tabs button{ font:inherit; font-size:13px; border:0; background:transparent; color:var(--sub);
+    padding:8px 14px; cursor:pointer; border-bottom:2px solid transparent; }
+  .tabs button.on{ color:var(--pri); border-bottom-color:var(--pri); font-weight:600; }
+  .pane{ display:none; font-size:13px; color:var(--sub); }
+  .pane.on{ display:block; }
+
+  /* 事件日志 */
+  .log{ height:150px; overflow:auto; border:1px solid var(--line); border-radius:10px;
+    background:var(--bg); padding:8px 10px; font-size:12px; }
+  .log div{ border-bottom:1px dashed var(--line); padding:2px 0; }
+  .log .t{ color:var(--sub); margin-right:6px; }
+
+  /* 卡片网格 */
+  .cards{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+  .mini{ border:1px solid var(--line); border-radius:12px; background:var(--bg); padding:12px; }
+  .mini .b{ width:34px; height:34px; border-radius:10px; display:flex; align-items:center;
+    justify-content:center; font-weight:700; color:#fff; margin-bottom:8px; }
+  .mini .n{ font-size:13px; }
+  .mini .s{ font-size:12px; color:var(--sub); }
+  .prog{ height:8px; border-radius:4px; background:var(--line); overflow:hidden; margin-top:8px; }
+  .prog i{ display:block; height:100%; background:var(--pri); }
+  .ellip{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  table{ width:100%; border-collapse:collapse; table-layout:fixed; }
+  th,td{ border:1px solid var(--line); padding:7px 9px; font-size:12px; text-align:left; }
+  th{ background:var(--card); font-weight:600; }
+
+  /* 横向滚动条：只有这一条能左右滑 */
+  .strip-head{ display:flex; align-items:center; gap:8px; padding:10px 12px; border-bottom:1px solid var(--line); }
+  .strip-head .t{ font-weight:600; }
+  .strip-head .hint{ color:var(--sub); font-size:12px; margin-left:auto; }
+  .arrow{ width:34px; height:34px; border-radius:17px; border:1px solid var(--line); background:var(--bg);
+    color:var(--fg); font-size:16px; line-height:1; cursor:pointer; }
+  .arrow:disabled{ opacity:.35; }
+  .strip-box{ border:1px solid var(--line); border-radius:14px; background:var(--card); overflow:hidden; }
+  .strip{ display:flex; gap:14px; overflow-x:auto; overflow-y:hidden; padding:14px 12px 18px;
+    scroll-snap-type:x proximity; }
+  .strip::-webkit-scrollbar{ height:10px; }
+  .strip::-webkit-scrollbar-thumb{ background:var(--line); border-radius:5px; }
+  .card{ flex:0 0 190px; height:132px; border-radius:12px; border:1px solid var(--line);
+    background:var(--bg); padding:12px; scroll-snap-align:start; }
+  .card .n{ font-size:12px; color:var(--sub); }
+  .card .v{ font-size:26px; font-weight:700; margin:6px 0 2px; }
+  .card .d{ font-size:12px; color:var(--sub); }
+
+  /* 竖向滚动框 */
+  .vbox{ height:320px; overflow-y:auto; border:1px solid var(--line); border-radius:14px;
+    background:var(--card); padding:12px; }
+  .vrow{ display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:10px;
+    background:var(--bg); border:1px solid var(--line); margin-bottom:8px; }
+  .vrow .i{ width:26px; height:26px; border-radius:13px; background:var(--pri); color:var(--pri-fg);
+    display:flex; align-items:center; justify-content:center; font-size:12px; flex:0 0 26px; }
+  .vrow .m{ color:var(--sub); font-size:12px; }
+
+  .cols{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+
+  /* 模态框 */
+  .mask{ position:fixed; inset:0; background:rgba(0,0,0,.45); display:none;
+    align-items:center; justify-content:center; z-index:9; }
+  .mask.on{ display:flex; }
+  .modal{ width:420px; background:var(--bg); border-radius:18px; padding:20px; border:1px solid var(--line); }
+  .modal h4{ margin:0 0 8px; font-size:16px; }
+  .modal p{ margin:0 0 16px; color:var(--sub); font-size:13px; }
+  .modal .acts{ display:flex; justify-content:flex-end; gap:10px; }
+
+  /* Toast */
+  .toast{ position:fixed; left:50%; bottom:36px; transform:translateX(-50%) translateY(20px);
+    background:#323232; color:#fff; font-size:13px; padding:10px 18px; border-radius:22px;
+    opacity:0; transition:all .2s; pointer-events:none; z-index:10; }
+  .toast.on{ opacity:1; transform:translateX(-50%) translateY(0); }
+
+  .foot{ margin-top:26px; color:var(--sub); font-size:12px; border-top:1px solid var(--line); padding-top:12px; }
+  .foot code{ background:var(--card); border:1px solid var(--line); border-radius:6px; padding:1px 5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>内置测试页 · 显示与交互自检
+    <span class="chip" id="theme-chip">主题：跟随系统</span>
+  </h1>
+  <p class="lead">桌面模式整页按 <b>1200 CSS px</b> 固定宽度排版（1280 桌面排版下整页铺满，
+    980 的「电脑模式」会横向溢出、右侧被裁掉）；手机模式按屏幕宽度自适应排版、网格自动折叠。
+    只有「横向滚动条」和「竖向滚动框」内部能各自滚动。这个页面是调试页面显示和 UI 的通用模板。</p>
+
+  <div class="topbar">
+    <span>模式</span>
+    <div class="seg" id="mode-seg">
+      <button data-mode="auto" class="on">跟随系统</button>
+      <button data-mode="light">浅色</button>
+      <button data-mode="dark">深色</button>
+    </div>
+    <span class="chip mono" id="scheme-chip">–</span>
+    <span class="lead mono" style="margin:0 0 0 auto">点按钮切换，页面配色与控件应立刻跟着变</span>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><b id="s-client">–</b><span>排版宽度 clientWidth</span></div>
+    <div class="stat"><b id="s-scroll">–</b><span>内容宽度 scrollWidth</span></div>
+    <div class="stat"><b id="s-over">–</b><span>横向溢出</span></div>
+    <div class="stat"><b id="s-scale">–</b><span>视觉缩放 / DPR</span></div>
+  </div>
+  <div class="verdict" id="verdict">检测中…</div>
+
+  <h2>① 主题与模式 <span class="tag">跟随系统 / 手动切换</span></h2>
+  <div class="grid2">
+    <div class="box">
+      <h3>配色样本</h3>
+      <div class="row">
+        <span class="chip">主色徽标</span>
+        <span class="chip ok">成功</span>
+        <span class="chip bad">失败</span>
+      </div>
+      <p class="lead" style="margin:10px 0 0">文字层级：<b>标题</b> / 正文 / <span class="mono">mono 等宽</span></p>
+      <div class="prog"><i style="width:62%"></i></div>
+    </div>
+    <div class="box">
+      <h3>主题检测</h3>
+      <div class="mono" id="theme-info">–</div>
+      <div class="hint">「跟随系统」= <code>prefers-color-scheme</code> 或外壳主题任一为深色。
+        WebView 的 media query 只跟<b>系统</b>深色设置走，外壳手动切深色时靠页面标记
+        <code>html.dark</code> 兜底，所以两行的值可能不一致。</div>
+    </div>
+  </div>
+
+  <h2>② 交互 <span class="tag">点击 / 输入 / 弹窗都要有反应</span></h2>
+  <div class="grid2">
+    <div class="box">
+      <h3>按钮与开关</h3>
+      <div class="row">
+        <button class="btn pri" id="btn-count">点击 +1</button>
+        <span class="mono">已点 <b id="count">0</b> 次</span>
+        <button class="btn" id="btn-disabled" disabled>禁用按钮</button>
+      </div>
+      <div class="row">
+        <span>开关</span>
+        <button class="sw" id="sw1" aria-label="开关"><i></i></button>
+        <span class="mono" id="sw1-state">关</span>
+        <span style="margin-left:16px">滑块</span>
+        <input type="range" id="rng" min="0" max="100" value="40">
+        <span class="mono" id="rng-val">40</span>
+      </div>
+      <div class="row">
+        <label class="ck"><input type="checkbox" id="ck1" checked> 复选框</label>
+        <label class="ck"><input type="radio" name="r" value="a" checked> 单选 A</label>
+        <label class="ck"><input type="radio" name="r" value="b"> 单选 B</label>
+        <select id="sel">
+          <option>选项一</option><option>选项二</option><option>选项三</option>
+        </select>
+      </div>
+      <div class="row">
+        <input type="text" id="txt" placeholder="输入文字后回车" value="">
+        <button class="btn" id="btn-submit">提交</button>
+      </div>
+    </div>
+
+    <div class="box">
+      <h3>弹窗与 Toast</h3>
+      <div class="row">
+        <button class="btn" id="btn-modal">打开对话框</button>
+        <button class="btn" id="btn-toast">显示 Toast</button>
+      </div>
+      <h3 style="margin-top:14px">标签页切换</h3>
+      <div class="tabs" id="tabs">
+        <button class="on" data-i="0">概览</button>
+        <button data-i="1">详情</button>
+        <button data-i="2">设置</button>
+      </div>
+      <div class="pane on" data-i="0">概览面板内容</div>
+      <div class="pane" data-i="1">详情面板内容</div>
+      <div class="pane" data-i="2">设置面板内容</div>
+      <div class="hint">三个标签互斥切换，下面的日志会记录每次点击</div>
+    </div>
+  </div>
+
+  <div class="box" style="margin-top:14px">
+    <h3>事件日志 <span class="mono" style="font-weight:400;color:var(--sub)">（每次点击都会追加，便于确认触控是否命中）</span></h3>
+    <div class="log" id="log"></div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn" id="btn-clear-log">清空日志</button>
+      <span class="mono" id="log-count">0 条</span>
+    </div>
+  </div>
+
+  <h2>③ UI 显示 <span class="tag">卡片 / 徽标 / 进度 / 表格 / 省略号</span></h2>
+  <div class="cards" id="cards"></div>
+  <div class="box" style="margin-top:14px">
+    <h3>表格与长文本</h3>
+    <table>
+      <tr><th style="width:180px">项目</th><th>值</th></tr>
+      <tr><td>排版宽度 clientWidth</td><td class="mono" id="t-client">–</td></tr>
+      <tr><td>内容宽度 scrollWidth</td><td class="mono" id="t-scroll">–</td></tr>
+      <tr><td>长文本（应省略号截断）</td>
+        <td class="mono ellip">https://example.com/a/very/long/path/that/should/not/wrap/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</td></tr>
+    </table>
+  </div>
+
+  <h2>④ 横向滚动 <span class="tag">只有这一条能左右滑</span></h2>
+  <p class="lead">整页不能横向滚动；这条卡片列表的内容宽度远超容器，只能在这里左右滑。</p>
+  <div class="strip-box">
+    <div class="strip-head">
+      <span class="t">横向滚动条</span>
+      <span class="mono" id="strip-info">–</span>
+      <button class="arrow" id="prev" aria-label="向左">‹</button>
+      <button class="arrow" id="next" aria-label="向右">›</button>
+      <span class="hint">按钮 / 手指拖动 / 滚轮都能滑</span>
+    </div>
+    <div class="strip" id="strip"></div>
+  </div>
+
+  <h2>⑤ 竖向滚动 <span class="tag">只有这个框能上下滚</span></h2>
+  <p class="lead">框高 320px、内容 40 行；框外整页也会随内容变长而整体上下滚。</p>
+  <div class="vbox" id="vbox"></div>
+
+  <h2>⑥ 桌面三列布局 <span class="tag">窄视口自动折叠</span></h2>
+  <div class="cols">
+    <div class="box"><h3>三列布局</h3><p class="lead">桌面模式每列约 380px，三列 + 间距 ≈ 1180px；手机模式窄视口自动折成单列。</p></div>
+    <div class="box"><h3>窄容器里的表格</h3>
+      <table><tr><th>列 A</th><th>列 B</th><th>列 C</th></tr>
+        <tr><td>111</td><td>222</td><td>333</td></tr>
+        <tr><td>444</td><td>555</td><td>666</td></tr></table>
+    </div>
+    <div class="box"><h3>不换行长串</h3>
+      <p class="mono ellip" style="margin:0">ABCDEFGHIJKLMNOPQRSTUVWXYZ-0123456789-abcdefghijklmnopqrstuvwxyz</p>
+    </div>
+  </div>
+
+  <div class="foot">
+    自检：<code>document.scrollWidth</code> 应等于 <code>clientWidth</code>（整页无横向溢出），
+    而 <code>#strip</code> 的 <code>scrollWidth</code> 必须大于 <code>clientWidth</code>（可横向滑动）。
+    <br>UA：<span class="mono" id="ua">–</span>
+  </div>
+</div>
+
+<div class="mask" id="mask">
+  <div class="modal">
+    <h4>这是一个网页内对话框</h4>
+    <p>用 <code>display</code> 切换显示，不是浏览器原生 alert；点任意按钮都会写事件日志。</p>
+    <div class="acts">
+      <button class="btn" id="modal-cancel">取消</button>
+      <button class="btn pri" id="modal-ok">确定</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast">Toast 提示</div>
+
+<script>
+(function () {
+  /* ---------------- 工具 ---------------- */
+  var logBox = document.getElementById('log');
+  var logCount = 0;
+  function log(msg) {
+    var t = new Date();
+    var ts = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2) +
+             ':' + ('0' + t.getSeconds()).slice(-2);
+    var d = document.createElement('div');
+    d.innerHTML = '<span class="t">' + ts + '</span>' + msg;
+    logBox.appendChild(d);
+    logBox.scrollTop = logBox.scrollHeight;
+    logCount++;
+    document.getElementById('log-count').textContent = logCount + ' 条';
+  }
+  document.getElementById('btn-clear-log').onclick = function () {
+    logBox.innerHTML = ''; logCount = 0;
+    document.getElementById('log-count').textContent = '0 条';
+  };
+
+  var toast = document.getElementById('toast');
+  var toastTimer = null;
+  function showToast(text) {
+    toast.textContent = text;
+    toast.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.classList.remove('on'); }, 1600);
+  }
+
+  /* ---------------- 主题 ---------------- */
+  var html = document.documentElement;
+  var appDark = html.classList.contains('dark');
+  var mq = window.matchMedia('(prefers-color-scheme: dark)');
+  var mode = 'auto';   // auto | light | dark
+
+  function applyTheme() {
+    var dark = mode === 'auto' ? (mq.matches || appDark) : mode === 'dark';
+    html.classList.toggle('dark', dark);
+    document.getElementById('theme-chip').textContent =
+      '主题：' + (mode === 'auto' ? '跟随系统' : mode === 'dark' ? '深色' : '浅色') + ' · ' + (dark ? '深色' : '浅色');
+    document.getElementById('scheme-chip').textContent =
+      'prefers-color-scheme: ' + (mq.matches ? 'dark' : 'light');
+    document.getElementById('theme-info').innerHTML =
+      '页面 class: <b>' + (dark ? 'dark' : 'light') + '</b><br>' +
+      'matchMedia 深色: <b>' + mq.matches + '</b><br>' +
+      '外壳注入的 app 主题: <b>' + (appDark ? 'dark' : 'light') + '</b><br>' +
+      'color-scheme: <b>' + getComputedStyle(html).colorScheme + '</b>';
+  }
+  var seg = document.getElementById('mode-seg');
+  seg.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    mode = b.dataset.mode;
+    [].forEach.call(seg.children, function (x) { x.classList.toggle('on', x === b); });
+    applyTheme();
+    log('模式切换：' + b.textContent);
+  });
+  if (mq.addEventListener) mq.addEventListener('change', function () { applyTheme(); });
+  else if (mq.addListener) mq.addListener(function () { applyTheme(); });
+
+  /* ---------------- 交互 ---------------- */
+  var count = 0;
+  document.getElementById('btn-count').onclick = function () {
+    count++;
+    document.getElementById('count').textContent = count;
+    log('点击 +1 → ' + count);
+  };
+  document.getElementById('btn-disabled').onclick = function () { log('不应该发生的点击'); };
+
+  var sw = document.getElementById('sw1');
+  sw.onclick = function () {
+    sw.classList.toggle('on');
+    var on = sw.classList.contains('on');
+    document.getElementById('sw1-state').textContent = on ? '开' : '关';
+    log('开关 → ' + (on ? '开' : '关'));
+  };
+  var rng = document.getElementById('rng');
+  rng.oninput = function () {
+    document.getElementById('rng-val').textContent = rng.value;
+  };
+  rng.onchange = function () { log('滑块 → ' + rng.value); };
+  document.getElementById('ck1').onchange = function (e) { log('复选框 → ' + e.target.checked); };
+  [].forEach.call(document.querySelectorAll('input[name=r]'), function (r) {
+    r.onchange = function () { if (r.checked) log('单选 → ' + r.value); };
+  });
+  document.getElementById('sel').onchange = function (e) { log('下拉 → ' + e.target.value); };
+  var txt = document.getElementById('txt');
+  function submitText() {
+    var v = txt.value.trim();
+    log('提交文本 → ' + (v || '（空）'));
+    showToast(v ? '已提交：' + v : '内容为空');
+  }
+  document.getElementById('btn-submit').onclick = submitText;
+  txt.onkeydown = function (e) { if (e.key === 'Enter') submitText(); };
+
+  var mask = document.getElementById('mask');
+  document.getElementById('btn-modal').onclick = function () { mask.classList.add('on'); log('打开对话框'); };
+  document.getElementById('modal-cancel').onclick = function () { mask.classList.remove('on'); log('对话框 → 取消'); };
+  document.getElementById('modal-ok').onclick = function () { mask.classList.remove('on'); log('对话框 → 确定'); };
+  mask.onclick = function (e) { if (e.target === mask) { mask.classList.remove('on'); log('对话框 → 点遮罩关闭'); } };
+  document.getElementById('btn-toast').onclick = function () { showToast('这是一条 Toast'); log('显示 Toast'); };
+
+  var tabs = document.getElementById('tabs');
+  tabs.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    [].forEach.call(tabs.children, function (x) { x.classList.toggle('on', x === b); });
+    [].forEach.call(document.querySelectorAll('.pane'), function (p) {
+      p.classList.toggle('on', p.dataset.i === b.dataset.i);
+    });
+    log('标签页 → ' + b.textContent);
+  });
+
+  /* ---------------- UI 卡片 ---------------- */
+  var COLORS = ['#1a73e8', '#188038', '#e37400', '#d93025', '#9334e6', '#0b8043', '#3c4043', '#c5221f'];
+  var cards = document.getElementById('cards');
+  for (var i = 0; i < 8; i++) {
+    var d = document.createElement('div');
+    d.className = 'mini';
+    d.innerHTML = '<div class="b" style="background:' + COLORS[i] + '">' + (i + 1) + '</div>' +
+      '<div class="n">卡片 ' + (i + 1) + '</div>' +
+      '<div class="s">进度 ' + (i + 1) * 12 + '%</div>' +
+      '<div class="prog"><i style="width:' + (i + 1) * 12 + '%"></i></div>';
+    cards.appendChild(d);
+  }
+
+  /* ---------------- 横向滚动条 ---------------- */
+  var STRIP_COUNT = 14;
+  var strip = document.getElementById('strip');
+  for (var k = 1; k <= STRIP_COUNT; k++) {
+    var c = document.createElement('div');
+    c.className = 'card';
+    c.innerHTML = '<div class="n">卡片 ' + k + ' / ' + STRIP_COUNT + '</div>' +
+      '<div class="v">' + (k * 125) + '</div>' +
+      '<div class="d">宽度 190px · 不能换行</div>' +
+      '<div class="prog" style="margin-top:10px"><i style="width:' + Math.min(100, k * 7) + '%"></i></div>';
+    strip.appendChild(c);
+  }
+  var prev = document.getElementById('prev');
+  var next = document.getElementById('next');
+  function step() { return Math.round(strip.clientWidth * 0.8); }
+  prev.onclick = function () { strip.scrollBy({ left: -step(), behavior: 'smooth' }); log('横向条 ←'); };
+  next.onclick = function () { strip.scrollBy({ left: step(), behavior: 'smooth' }); log('横向条 →'); };
+
+  /* ---------------- 竖向滚动框 ---------------- */
+  var vbox = document.getElementById('vbox');
+  for (var j = 1; j <= 40; j++) {
+    var r = document.createElement('div');
+    r.className = 'vrow';
+    r.innerHTML = '<div class="i">' + j + '</div><div>第 ' + j + ' 行' +
+      '<div class="m">竖向滚动框内部第 ' + j + ' / 40 行</div></div>';
+    vbox.appendChild(r);
+  }
+
+  /* ---------------- 实测 ---------------- */
+  function update() {
+    var de = document.documentElement;
+    var cw = de.clientWidth, sw = de.scrollWidth, over = sw - cw;
+    var scale = (window.visualViewport && window.visualViewport.scale) || 1;
+
+    document.getElementById('s-client').textContent = cw + ' px';
+    document.getElementById('s-scroll').textContent = sw + ' px';
+    document.getElementById('s-over').textContent = (over > 0 ? '+' : '') + over + ' px';
+    document.getElementById('s-scale').textContent = scale.toFixed(2) + ' / ' + (window.devicePixelRatio || 1);
+    document.getElementById('t-client').textContent = cw + ' px';
+    document.getElementById('t-scroll').textContent = sw + ' px';
+    document.getElementById('ua').textContent = navigator.userAgent;
+
+    var stripOver = strip.scrollWidth - strip.clientWidth;
+    var vOver = vbox.scrollHeight - vbox.clientHeight;
+    document.getElementById('strip-info').textContent =
+      '可滑 ' + stripOver + ' px（内容 ' + strip.scrollWidth + ' / 容器 ' + strip.clientWidth + '）';
+    prev.disabled = strip.scrollLeft <= 0;
+    next.disabled = strip.scrollLeft >= stripOver - 1;
+
+    var okPage = over <= 0, okStrip = stripOver > 0, okV = vOver > 0;
+    var v = document.getElementById('verdict');
+    var modeLabel = html.classList.contains('mobile') ? '手机模式' : '电脑模式';
+    v.className = 'verdict ' + (okPage && okStrip && okV ? 'pass' : 'fail');
+    v.innerHTML =
+      '<span class="k">' + (okPage ? '✓ 整页没有横向溢出' : '✗ 整页横向溢出 ' + over + ' px（右侧被裁掉）') + '</span>' +
+      '　·　' + (okStrip ? '✓ 横向条可滑动 ' + stripOver + ' px' : '✗ 横向条没有可滑内容') +
+      '　·　' + (okV ? '✓ 竖向框可滚动 ' + vOver + ' px' : '✗ 竖向框没有可滚内容') +
+      '<br>' + modeLabel + '　视口 ' + window.innerWidth + ' × ' + window.innerHeight +
+      '　排版 ' + cw + ' px　缩放 ' + scale.toFixed(2);
+  }
+
+  strip.addEventListener('scroll', update, { passive: true });
+  vbox.addEventListener('scroll', update, { passive: true });
+  window.addEventListener('resize', update);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', update);
+
+  applyTheme();
+  update();
+  setTimeout(update, 300);
+  log('页面已加载');
+})();
+</script>
+</body>
+</html>

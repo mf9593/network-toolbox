@@ -45,7 +45,6 @@ import com.networktool.app.activity.tool.SavedNetworkActivity;
 import com.networktool.app.activity.tool.SpeedTestActivity;
 import com.networktool.app.activity.tool.TracerouteActivity;
 import com.networktool.app.activity.tool.WebDebugActivity;
-import com.networktool.app.activity.tool.WebViewActivity;
 import com.networktool.app.activity.tool.WifiDatabaseActivity;
 import com.networktool.app.activity.tool.WifiExportActivity;
 import com.networktool.app.activity.tool.WifiImportActivity;
@@ -673,7 +672,7 @@ public class ToolsFragment extends Fragment
     }
 
     private void onBrowser(ToolItem tool) {
-        open(WebViewActivity.class);
+        com.networktool.app.util.UrlOpenHelper.openBrowser(requireContext());
     }
 
     private void onRtspGenerator(ToolItem tool) {

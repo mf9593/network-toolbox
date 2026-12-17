@@ -16,6 +16,7 @@
  */
 plugins {
     id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
 }
 
 android {
@@ -79,8 +80,8 @@ android {
         minSdk 21
         // 目标 SDK 版本 (Android 14)
         targetSdk 34
-        versionCode 216
-        versionName "2.1.6"
+        versionCode 217
+        versionName "2.1.7"
 
         // GitHub 仓库配置：发布前在 gradle.properties 填写 owner，或直接修改这里
         def githubOwner = project.findProperty('github.owner') ?: ''
@@ -120,6 +121,11 @@ android {
         }
     }
 
+    // Kotlin 编译选项（内置浏览器使用 Kotlin）
+    kotlinOptions {
+        jvmTarget = '21'
+    }
+
     // Java 编译选项 - 使用 JDK 21
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_21
@@ -151,6 +157,10 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
     // Core - AndroidX 核心库
     implementation 'androidx.core:core:1.12.0'
+    // 内置浏览器（Kotlin）依赖
+    implementation 'androidx.core:core-ktx:1.12.0'
+    implementation 'androidx.activity:activity-ktx:1.8.1'
+    implementation 'androidx.webkit:webkit:1.12.1'
     // ConstraintLayout - 约束布局
     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
     // RecyclerView - 列表视图

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  圆形涟漪：用 mask 把波纹限制在按钮自身的圆内。
+
+  地址栏里的刷新 / 收藏按钮原来用 selectableItemBackgroundBorderless，
+  波纹没有边界，会溢出到 omnibox 背景上（表现为「搜索框后面冒出一大块灰影」）。
+  这里换成带 mask 的 ripple，波纹只画在 34dp/32dp 的圆内。
+-->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="?attr/colorControlHighlight">
+    <item android:id="@android:id/mask">
+        <shape android:shape="oval">
+            <solid android:color="@android:color/white" />
+        </shape>
+    </item>
+</ripple>

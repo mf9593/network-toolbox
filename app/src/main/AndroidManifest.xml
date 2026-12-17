@@ -55,6 +55,13 @@
     <!-- 安装App -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- 内置浏览器：网页录音 / 前台下载服务 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- 摄像头和手电筒 -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FLASHLIGHT" />
@@ -146,13 +153,6 @@
             android:name="com.networktool.app.activity.tool.MacActivity"
             android:exported="false"
             android:parentActivityName="com.networktool.app.activity.MainActivity" />
-
-        <activity
-            android:name="com.networktool.app.activity.tool.WebViewActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:parentActivityName="com.networktool.app.activity.MainActivity"
-            android:windowSoftInputMode="adjustPan" />
 
         <!-- New Tool Activities -->
         <activity
@@ -386,6 +386,80 @@
             android:enabled="true"
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+
+        <!-- ==================== 内置浏览器（来自 desktopbrowser） ==================== -->
+        <activity
+            android:name="com.networktool.app.browser.MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.DesktopBrowser"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name="com.networktool.app.browser.IncognitoActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation"
+            android:exported="false"
+            android:label="@string/db_incognito_badge"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.networktool.app.incognito"
+            android:theme="@style/Theme.DesktopBrowser"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name="com.networktool.app.browser.SettingsActivity"
+            android:exported="false"
+            android:label="@string/db_settings_title"
+            android:parentActivityName="com.networktool.app.browser.MainActivity"
+            android:theme="@style/Theme.DesktopBrowser" />
+
+        <activity
+            android:name="com.networktool.app.browser.LogActivity"
+            android:exported="false"
+            android:label="@string/db_log_title"
+            android:parentActivityName="com.networktool.app.browser.MainActivity"
+            android:theme="@style/Theme.DesktopBrowser" />
+
+        <activity
+            android:name="com.networktool.app.browser.AboutActivity"
+            android:exported="false"
+            android:label="@string/db_setting_about"
+            android:parentActivityName="com.networktool.app.browser.SettingsActivity"
+            android:theme="@style/Theme.DesktopBrowser" />
+
+        <activity
+            android:name="com.networktool.app.browser.DownloadsActivity"
+            android:exported="false"
+            android:label="@string/db_downloads_title"
+            android:parentActivityName="com.networktool.app.browser.MainActivity"
+            android:theme="@style/Theme.DesktopBrowser" />
+
+        <activity
+            android:name="com.networktool.app.browser.LibraryActivity"
+            android:exported="false"
+            android:label="@string/db_library_title"
+            android:parentActivityName="com.networktool.app.browser.MainActivity"
+            android:theme="@style/Theme.DesktopBrowser" />
+
+        <activity
+            android:name="com.networktool.app.browser.SitePermissionsActivity"
+            android:exported="false"
+            android:label="@string/db_site_permissions_title"
+            android:parentActivityName="com.networktool.app.browser.SettingsActivity"
+            android:theme="@style/Theme.DesktopBrowser" />
+
+        <activity
+            android:name="com.networktool.app.browser.ClearDataActivity"
+            android:exported="false"
+            android:label="@string/db_clear_data_title"
+            android:parentActivityName="com.networktool.app.browser.SettingsActivity"
+            android:theme="@style/Theme.DesktopBrowser" />
+
+        <service
+            android:name="com.networktool.app.browser.UpdateDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
     </application>
 

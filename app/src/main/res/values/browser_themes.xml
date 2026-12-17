@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <style name="Theme.DesktopBrowser" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/db_brand_primary</item>
+        <item name="colorOnPrimary">@color/db_on_primary</item>
+        <item name="colorPrimaryContainer">@color/db_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/db_on_primary_container</item>
+        <item name="colorSurface">@color/db_surface</item>
+        <item name="colorOnSurface">@color/db_on_surface</item>
+        <item name="colorSurfaceVariant">@color/db_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/db_on_surface_variant</item>
+        <item name="colorOutline">@color/db_outline</item>
+        <item name="colorSurfaceContainer">@color/db_dialog_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/db_dialog_surface</item>
+        <item name="colorSurfaceContainerHighest">@color/db_dialog_surface</item>
+        <!-- 关掉 M3 的「海拔叠色」：否则白底会被主色染成淡蓝，看起来不像主题色 -->
+        <item name="elevationOverlayEnabled">false</item>
+
+        <item name="android:windowBackground">@color/db_surface</item>
+        <item name="android:statusBarColor">@color/db_surface_variant</item>
+        <item name="android:navigationBarColor">@color/db_surface</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+    </style>
+
+    <!-- 工具条图标按钮：40dp 点击区，24dp 图标 -->
+    <style name="Widget.DesktopBrowser.IconButton" parent="@android:style/Widget">
+        <item name="android:layout_width">40dp</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:scaleType">center</item>
+        <item name="android:padding">8dp</item>
+        <item name="tint">?attr/colorOnSurface</item>
+    </style>
+
+    <!-- 标签页标题 -->
+    <style name="TextAppearance.DesktopBrowser.TabTitle" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+    </style>
+
+    <style name="TextAppearance.DesktopBrowser.Omnibox" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:textColorHint">?attr/colorOnSurfaceVariant</item>
+    </style>
+</resources>

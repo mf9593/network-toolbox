@@ -39,6 +39,8 @@ public class OnvifUtil {
     private static final String NS_DEVICE = "http://www.onvif.org/ver10/device/wsdl";
     private static final String NS_MEDIA = "http://www.onvif.org/ver10/media/wsdl";
     private static final String NS_SCHEMA = "http://www.onvif.org/ver10/schema";
+    private static final String NS_DISCOVERY = "http://schemas.xmlsoap.org/ws/2005/04/discovery";
+    private static final String NS_ADDRESSING = "http://schemas.xmlsoap.org/ws/2004/08/addressing";
 
     // HTTP客户端
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
@@ -94,15 +96,85 @@ public class OnvifUtil {
     }
 
     // ========== 设备发现 ==========
+
+    /**
+     * 默认扫描时长。
+     *
+     * <p>WS-Discovery 走 UDP 组播，单次 Probe 很容易丢包；实测同一网段每次扫到的设备数会跳变。
+     * 这里改为「多轮 Probe + 持续监听」，默认 10 秒，能明显提高发现率。</p>
+     */
+    public static final int DEFAULT_DISCOVERY_TIMEOUT_MS = 10000;
+
+    /** 每轮 Probe 间隔 */
+    private static final int PROBE_INTERVAL_MS = 1200;
+
+    /** Probe 发送轮数 */
+    private static final int PROBE_ROUNDS = 4;
+
+    /** WS-Discovery 应答接收缓冲：部分设备会把多个 ProbeMatch 塞进一个包，留足空间 */
+    private static final int DISCOVERY_BUFFER_SIZE = 65535;
+
+    /** 设备发现回调：发现新设备或补全了已有设备信息时触发（在子线程回调） */
+    public interface DeviceDiscoveryListener {
+        void onDeviceFound(OnvifDevice device);
+    }
+
     public static List<OnvifDevice> discoverDevices(Context context) {
-        List<OnvifDevice> devices = new ArrayList<>();
+        return discoverDevices(context, DEFAULT_DISCOVERY_TIMEOUT_MS, null);
+    }
+
+    /** 兼容旧调用（没有 Context 时只能走默认网络） */
+    public static List<OnvifDevice> discoverDevices(int timeoutMs, DeviceDiscoveryListener listener) {
+        return discoverDevices(null, timeoutMs, listener);
+    }
+
+    /**
+     * 扫描局域网内的 ONVIF 设备。
+     *
+     * <p>同时连 WiFi 和有线时，普通 socket 只会走默认网络（通常是 WiFi），
+     * 有线网段的设备收不到 Probe。这里按 ConnectivityManager 里的每个
+     * 有线 / WiFi 网络各起一个线程，socket 先绑定到该网络，再发组播、收应答。</p>
+     *
+     * @param context   用于枚举局域网；为 null 时退回「所有网卡 + 默认网络」
+     * @param timeoutMs 扫描时长（毫秒），建议不低于 6000
+     * @param listener  发现回调，可为 null（在子线程回调）
+     */
+    public static List<OnvifDevice> discoverDevices(Context context, int timeoutMs,
+                                                    DeviceDiscoveryListener listener) {
+        List<OnvifDevice> devices = java.util.Collections.synchronizedList(new ArrayList<>());
 
         try {
-            // 生成标准ONVIF Probe消息
             String probeMessage = createStandardProbeMessage();
+            long deadline = System.currentTimeMillis() + Math.max(2000, timeoutMs);
 
-            // 发送Probe到组播地址239.255.255.250:3702
-            sendProbeAndReceiveResponses(probeMessage, devices);
+            List<LanNetworkHelper.LanNetwork> lanNetworks =
+                    LanNetworkHelper.getLanNetworks(context);
+
+            if (lanNetworks.isEmpty()) {
+                // 没有枚举到 WiFi / 有线网络（或调用方没给 Context）：
+                // 沿用旧逻辑，在所有网卡上尝试
+                runDiscoveryWorker(null, probeMessage, devices, deadline, listener);
+            } else {
+                List<Thread> workers = new ArrayList<>();
+                for (LanNetworkHelper.LanNetwork lan : lanNetworks) {
+                    Thread worker = new Thread(
+                            () -> runDiscoveryWorker(lan, probeMessage, devices, deadline, listener),
+                            "onvif-discovery-" + lan.getLabel());
+                    worker.start();
+                    workers.add(worker);
+                }
+                long joinUntil = deadline + 1500;
+                for (Thread worker : workers) {
+                    long remaining = joinUntil - System.currentTimeMillis();
+                    if (remaining <= 0) break;
+                    try {
+                        worker.join(remaining);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
 
             Log.d(TAG, "WS-Discovery发现完成，找到 " + devices.size() + " 个设备");
         } catch (Exception e) {
@@ -135,65 +207,204 @@ public class OnvifUtil {
         return probe.toString();
     }
 
-    private static void sendProbeAndReceiveResponses(String probeMessage, List<OnvifDevice> devices) {
+    /**
+     * 在单个网络（或 null = 所有网卡）上执行 Probe + 接收。
+     * 多个网络并行执行，共用同一个 deadline。
+     */
+    private static void runDiscoveryWorker(LanNetworkHelper.LanNetwork lan,
+                                           String probeMessage,
+                                           List<OnvifDevice> devices,
+                                           long deadline,
+                                           DeviceDiscoveryListener listener) {
         java.net.MulticastSocket socket = null;
         try {
-            // 创建组播socket，绑定到3702端口
-            socket = new java.net.MulticastSocket(3702);
-            socket.setTimeToLive(10);
-            socket.setSoTimeout(3000);
-
-            // 加入组播组
             java.net.InetAddress group = java.net.InetAddress.getByName("239.255.255.250");
-            socket.joinGroup(group);
 
-            // 发送Probe消息
+            // WS-Discovery 的应答是单播回 3702，所以必须绑定 3702；
+            // 绑定到各网络的本地 IP，避免多个网络抢同一个 0.0.0.0:3702。
+            socket = new java.net.MulticastSocket(null);
+            socket.setReuseAddress(true);
+            if (lan != null) {
+                LanNetworkHelper.bindSocket(lan, socket);
+            }
+
+            boolean bound = false;
+            if (lan != null && lan.ipv4 != null) {
+                bound = LanNetworkHelper.bindLocal(lan, socket, 3702);
+            }
+            if (!bound) {
+                try {
+                    socket.bind(new java.net.InetSocketAddress(3702));
+                } catch (Exception bindError) {
+                    socket.bind(new java.net.InetSocketAddress(0));
+                    Log.w(TAG, "3702端口被占用，改用随机端口，可能收不到部分应答: "
+                            + bindError.getMessage());
+                }
+            }
+            socket.setTimeToLive(10);
+            socket.setSoTimeout(250);
+
+            List<java.net.NetworkInterface> interfaces = new ArrayList<>();
+            if (lan != null) {
+                java.net.NetworkInterface ni = lan.getNetworkInterface();
+                if (ni != null) {
+                    try {
+                        socket.joinGroup(new java.net.InetSocketAddress(group, 3702), ni);
+                        interfaces.add(ni);
+                    } catch (Exception e) {
+                        Log.w(TAG, "网卡 " + ni.getName() + " 加入组播组失败: " + e.getMessage());
+                    }
+                    LanNetworkHelper.setMulticastInterface(socket, lan);
+                }
+            } else {
+                for (java.net.NetworkInterface ni : java.util.Collections.list(
+                        java.net.NetworkInterface.getNetworkInterfaces())) {
+                    try {
+                        if (!ni.isUp() || ni.isLoopback() || !ni.supportsMulticast()) continue;
+                        socket.joinGroup(new java.net.InetSocketAddress(group, 3702), ni);
+                        interfaces.add(ni);
+                    } catch (Exception e) {
+                        Log.w(TAG, "网卡 " + ni.getName() + " 加入组播组失败: " + e.getMessage());
+                    }
+                }
+            }
+
             byte[] probeData = probeMessage.getBytes(StandardCharsets.UTF_8);
-            java.net.DatagramPacket probePacket = new java.net.DatagramPacket(
-                    probeData, probeData.length, group, 3702);
-            socket.send(probePacket);
-            Log.d(TAG, "已发送WS-Discovery Probe消息");
+            long nextProbeAt = System.currentTimeMillis();
+            int probesSent = 0;
+            byte[] buffer = new byte[DISCOVERY_BUFFER_SIZE];
 
-            // 接收响应
-            byte[] buffer = new byte[4096];
-            long startTime = System.currentTimeMillis();
-            while (System.currentTimeMillis() - startTime < 3000) {
+            // 发送多轮 Probe，并在整个窗口内持续接收：设备应答时间不固定，只收一次很容易漏
+            while (System.currentTimeMillis() < deadline) {
+                long now = System.currentTimeMillis();
+                if (probesSent < PROBE_ROUNDS && now >= nextProbeAt) {
+                    sendProbe(socket, probeData, group, interfaces);
+                    probesSent++;
+                    nextProbeAt = now + PROBE_INTERVAL_MS;
+                    Log.d(TAG, (lan == null ? "默认网络" : lan.getLabel())
+                            + " 已发送第 " + probesSent + " 轮 WS-Discovery Probe");
+                }
+
                 java.net.DatagramPacket packet = new java.net.DatagramPacket(buffer, buffer.length);
                 try {
                     socket.receive(packet);
-                    String response = new String(packet.getData(), 0, packet.getLength(), StandardCharsets.UTF_8);
-                    OnvifDevice device = parseDiscoveryResponse(response);
-                    if (device != null) {
-                        // 检查是否已存在
-                        boolean exists = false;
-                        for (OnvifDevice d : devices) {
-                            if (d.getIpAddress().equals(device.getIpAddress())) {
-                                exists = true;
-                                break;
-                            }
-                        }
-                        if (!exists) {
-                            devices.add(device);
-                            Log.d(TAG, "发现设备: " + device.getIpAddress());
-                        }
-                    }
                 } catch (java.net.SocketTimeoutException e) {
-                    // 超时，继续循环
+                    continue;
+                }
+
+                String response = new String(packet.getData(), 0, packet.getLength(), StandardCharsets.UTF_8);
+                for (OnvifDevice device : parseDiscoveryResponse(response, packet.getAddress())) {
+                    addOrMergeDevice(devices, device, listener);
                 }
             }
         } catch (Exception e) {
-            Log.e(TAG, "WS-Discovery失败: " + e.getMessage(), e);
+            Log.e(TAG, "WS-Discovery失败(" + (lan == null ? "默认网络" : lan.getLabel()) + "): "
+                    + e.getMessage(), e);
         } finally {
             if (socket != null) {
-                try {
-                    socket.leaveGroup(java.net.InetAddress.getByName("239.255.255.250"));
-                } catch (Exception ignored) {}
                 socket.close();
             }
         }
     }
 
-    private static OnvifDevice parseDiscoveryResponse(String response) {
+    /** 在每个网卡上各发一次 Probe */
+    private static void sendProbe(java.net.MulticastSocket socket, byte[] probeData,
+                                  java.net.InetAddress group,
+                                  List<java.net.NetworkInterface> interfaces) {
+        boolean sent = false;
+        for (java.net.NetworkInterface ni : interfaces) {
+            try {
+                socket.setNetworkInterface(ni);
+                socket.send(new java.net.DatagramPacket(probeData, probeData.length, group, 3702));
+                sent = true;
+            } catch (Exception e) {
+                Log.w(TAG, "通过 " + ni.getName() + " 发送Probe失败: " + e.getMessage());
+            }
+        }
+        if (!sent) {
+            try {
+                socket.send(new java.net.DatagramPacket(probeData, probeData.length, group, 3702));
+            } catch (Exception e) {
+                Log.w(TAG, "发送Probe失败: " + e.getMessage());
+            }
+        }
+    }
+
+    /** 把发现的设备合并进列表：同 UUID / 同 IP 视为同一台设备 */
+    private static void addOrMergeDevice(List<OnvifDevice> devices, OnvifDevice device,
+                                         DeviceDiscoveryListener listener) {
+        if (device == null || device.getIpAddress() == null) return;
+
+        // 多个网络（有线 / WiFi）会并行收应答，列表需要同步
+        synchronized (devices) {
+            for (OnvifDevice existing : devices) {
+                if (!isSameDevice(existing, device)) continue;
+                boolean changed = mergeDevice(existing, device);
+                if (changed && listener != null) {
+                    listener.onDeviceFound(existing);
+                }
+                return;
+            }
+            devices.add(device);
+        }
+
+        Log.d(TAG, "发现设备: " + device.getIpAddress() + ":" + device.getPort()
+                + (device.getName() == null ? "" : " (" + device.getName() + ")"));
+        if (listener != null) {
+            listener.onDeviceFound(device);
+        }
+    }
+
+    private static boolean isSameDevice(OnvifDevice a, OnvifDevice b) {
+        if (!isEmpty(a.getUuid()) && !isEmpty(b.getUuid()) && a.getUuid().equals(b.getUuid())) {
+            return true;
+        }
+        return !isEmpty(a.getIpAddress()) && !isEmpty(b.getIpAddress())
+                && a.getIpAddress().equals(b.getIpAddress());
+    }
+
+    /** 用新应答补全已有设备的空字段，返回是否发生变化 */
+    private static boolean mergeDevice(OnvifDevice target, OnvifDevice source) {
+        boolean changed = false;
+        if (isEmpty(target.getName()) && !isEmpty(source.getName())) {
+            target.setName(source.getName());
+            changed = true;
+        }
+        if (isEmpty(target.getHardware()) && !isEmpty(source.getHardware())) {
+            target.setHardware(source.getHardware());
+            changed = true;
+        }
+        if (isEmpty(target.getLocation()) && !isEmpty(source.getLocation())) {
+            target.setLocation(source.getLocation());
+            changed = true;
+        }
+        if (isEmpty(target.getScopes()) && !isEmpty(source.getScopes())) {
+            target.setScopes(source.getScopes());
+            changed = true;
+        }
+        if (isEmpty(target.getUuid()) && !isEmpty(source.getUuid())) {
+            target.setUuid(source.getUuid());
+            changed = true;
+        }
+        if (isEmpty(target.getDeviceType()) && !isEmpty(source.getDeviceType())) {
+            target.setDeviceType(source.getDeviceType());
+            changed = true;
+        }
+        if (target.getPort() <= 0 && source.getPort() > 0) {
+            target.setPort(source.getPort());
+            changed = true;
+        }
+        return changed;
+    }
+
+    private static boolean isEmpty(String value) {
+        return value == null || value.isEmpty();
+    }
+
+    /** 从一条 WS-Discovery 应答里解析出所有 ProbeMatch（一台设备可能一次回多条） */
+    private static List<OnvifDevice> parseDiscoveryResponse(String response,
+                                                            java.net.InetAddress source) {
+        List<OnvifDevice> result = new ArrayList<>();
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
             factory.setNamespaceAware(true);
@@ -201,64 +412,174 @@ public class OnvifUtil {
             Document doc = builder.parse(new InputSource(new ByteArrayInputStream(response.getBytes(StandardCharsets.UTF_8))));
 
             // 检查是否是ProbeMatch响应
-            NodeList probeMatchList = doc.getElementsByTagNameNS("http://schemas.xmlsoap.org/ws/2005/04/discovery", "ProbeMatch");
+            NodeList probeMatchList = doc.getElementsByTagNameNS(NS_DISCOVERY, "ProbeMatch");
             if (probeMatchList.getLength() == 0) {
-                return null;
+                return result;
             }
 
-            OnvifDevice device = new OnvifDevice();
-
-            // 解析XAddrs（服务地址）
-            NodeList xAddrsList = doc.getElementsByTagNameNS("http://schemas.xmlsoap.org/ws/2005/04/discovery", "XAddrs");
-            if (xAddrsList.getLength() > 0) {
-                String xAddrs = xAddrsList.item(0).getTextContent();
-                // 提取IP地址和端口
-                java.net.URI uri = new java.net.URI(xAddrs.split("\\s+")[0]);
-                device.setIpAddress(uri.getHost());
-                device.setPort(uri.getPort() > 0 ? uri.getPort() : 80);
+            for (int i = 0; i < probeMatchList.getLength(); i++) {
+                org.w3c.dom.Node matchNode = probeMatchList.item(i);
+                OnvifDevice device = parseProbeMatch(matchNode, source);
+                if (device != null) {
+                    result.add(device);
+                }
             }
+        } catch (Exception e) {
+            Log.w(TAG, "解析Discovery响应失败: " + e.getMessage());
+        }
+        return result;
+    }
 
-            // 解析UUID
-            NodeList addressList = doc.getElementsByTagNameNS("http://schemas.xmlsoap.org/ws/2004/08/addressing", "Address");
-            if (addressList.getLength() > 0) {
-                device.setUuid(addressList.item(0).getTextContent());
-            }
+    private static OnvifDevice parseProbeMatch(org.w3c.dom.Node matchNode,
+                                               java.net.InetAddress source) {
+        OnvifDevice device = new OnvifDevice();
 
-            // 解析Types：判断这台设备到底是摄像头、录像机还是普通电脑
-            // Windows 电脑也会应答 WS-Discovery（pub:Computer），以前一律显示成“摄像头”会误导
-            NodeList typesList = doc.getElementsByTagNameNS(
-                    "http://schemas.xmlsoap.org/ws/2005/04/discovery", "Types");
-            if (typesList.getLength() > 0) {
-                String types = typesList.item(0).getTextContent();
-                device.setDeviceType(resolveDeviceType(types));
-            }
+        // 解析XAddrs（服务地址）
+        String xAddrs = childText(matchNode, NS_DISCOVERY, "XAddrs");
+        ServiceAddress address = parseXAddrs(xAddrs, source);
+        if (address == null) {
+            // 没有可用地址就不加入列表：以前会留下 ip=null 的条目，界面显示成“未知:80”
+            Log.w(TAG, "ProbeMatch缺少可用XAddrs，已忽略: " + xAddrs);
+            return null;
+        }
+        device.setIpAddress(address.host);
+        device.setPort(address.port);
 
-            // 解析Scopes（提取name/hardware/location）
-            NodeList scopesList = doc.getElementsByTagNameNS("http://schemas.xmlsoap.org/ws/2005/04/discovery", "Scopes");
-            if (scopesList.getLength() > 0) {
-                String scopes = scopesList.item(0).getTextContent();
-                device.setScopes(scopes);
-                for (String scope : scopes.trim().split("\\s+")) {
-                    if (scope.contains("/name/")) {
-                        device.setName(decodeScope(scope.substring(scope.indexOf("/name/") + 6)));
-                    } else if (scope.contains("/Hardware/")) {
-                        device.setHardware(decodeScope(scope.substring(scope.indexOf("/Hardware/") + 10)));
-                    } else if (scope.contains("/location/")) {
-                        String loc = decodeScope(scope.substring(scope.indexOf("/location/") + 10));
-                        if (device.getLocation() != null) {
-                            device.setLocation(device.getLocation() + " " + loc);
-                        } else {
-                            device.setLocation(loc);
-                        }
+        // 解析UUID
+        String endpoint = childText(matchNode, NS_ADDRESSING, "Address");
+        if (!isEmpty(endpoint)) {
+            device.setUuid(endpoint);
+        }
+
+        // 解析Types：判断这台设备到底是摄像头、录像机还是普通电脑
+        // Windows 电脑也会应答 WS-Discovery（pub:Computer），以前一律显示成“摄像头”会误导
+        String types = childText(matchNode, NS_DISCOVERY, "Types");
+        if (!isEmpty(types)) {
+            device.setDeviceType(resolveDeviceType(types));
+        }
+
+        // 解析Scopes（提取name/hardware/location）
+        String scopes = childText(matchNode, NS_DISCOVERY, "Scopes");
+        if (!isEmpty(scopes)) {
+            device.setScopes(scopes);
+            for (String scope : scopes.trim().split("\\s+")) {
+                if (scope.contains("/name/")) {
+                    device.setName(decodeScope(scope.substring(scope.indexOf("/name/") + 6)));
+                } else if (scope.contains("/Hardware/")) {
+                    device.setHardware(decodeScope(scope.substring(scope.indexOf("/Hardware/") + 10)));
+                } else if (scope.contains("/location/")) {
+                    String loc = decodeScope(scope.substring(scope.indexOf("/location/") + 10));
+                    if (device.getLocation() != null) {
+                        device.setLocation(device.getLocation() + " " + loc);
+                    } else {
+                        device.setLocation(loc);
                     }
                 }
             }
+        }
 
-            return device;
+        return device;
+    }
+
+    /** 取 matchNode 子树里第一个指定命名空间标签的文本 */
+    private static String childText(org.w3c.dom.Node parent, String namespace, String tag) {
+        if (!(parent instanceof org.w3c.dom.Element)) return null;
+        NodeList list = ((org.w3c.dom.Element) parent).getElementsByTagNameNS(namespace, tag);
+        if (list.getLength() == 0) return null;
+        String text = list.item(0).getTextContent();
+        return text == null ? null : text.trim();
+    }
+
+    private static final class ServiceAddress {
+        final String host;
+        final int port;
+
+        ServiceAddress(String host, int port) {
+            this.host = host;
+            this.port = port;
+        }
+    }
+
+    /**
+     * 解析 XAddrs。
+     *
+     * <p>不少设备（实测海康部分型号）会把 XAddrs 写成
+     * {@code "vice http://[240e:...]/onvif/device_service"} 这种残缺字符串，
+     * 直接取第一个空格前的 token 会得到 "vice"，解析出空主机名，
+     * 列表就显示成“未知:80”。这里改成从字符串里提取所有合法 URL，并优先选 IPv4。</p>
+     */
+    private static ServiceAddress parseXAddrs(String xAddrs, java.net.InetAddress source) {
+        ServiceAddress ipv6Candidate = null;
+
+        if (!isEmpty(xAddrs)) {
+            java.util.regex.Matcher urlMatcher = java.util.regex.Pattern
+                    .compile("(?i)https?://[^\\s<>\"']+")
+                    .matcher(xAddrs);
+            while (urlMatcher.find()) {
+                ServiceAddress parsed = parseServiceUrl(urlMatcher.group());
+                if (parsed == null) continue;
+                if (isIpv4Literal(parsed.host)) {
+                    return parsed;
+                }
+                if (ipv6Candidate == null) {
+                    ipv6Candidate = parsed;
+                }
+            }
+
+            // 兼容只写 IP[:端口]、不带协议头的写法
+            java.util.regex.Matcher ipMatcher = java.util.regex.Pattern
+                    .compile("(\\d{1,3}(?:\\.\\d{1,3}){3})(?::(\\d{1,5}))?")
+                    .matcher(xAddrs);
+            if (ipMatcher.find()) {
+                int port = 80;
+                try {
+                    if (ipMatcher.group(2) != null) {
+                        port = Integer.parseInt(ipMatcher.group(2));
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+                return new ServiceAddress(ipMatcher.group(1), port > 0 ? port : 80);
+            }
+        }
+
+        // 只有 IPv6 地址时优先用应答报文的来源 IPv4：局域网内 IPv4 更通用，
+        // 而且这类设备的 ONVIF 服务通常只在 IPv4 上监听
+        if (source instanceof java.net.Inet4Address) {
+            return new ServiceAddress(source.getHostAddress(), 80);
+        }
+        if (ipv6Candidate != null) {
+            return ipv6Candidate;
+        }
+        if (source != null) {
+            return new ServiceAddress(stripZoneId(source.getHostAddress()), 80);
+        }
+        return null;
+    }
+
+    private static ServiceAddress parseServiceUrl(String url) {
+        try {
+            java.net.URI uri = new java.net.URI(url);
+            String host = uri.getHost();
+            if (isEmpty(host)) return null;
+            if (host.startsWith("[") && host.endsWith("]")) {
+                host = host.substring(1, host.length() - 1);
+            }
+            host = stripZoneId(host);
+            int port = uri.getPort() > 0 ? uri.getPort() : 80;
+            return new ServiceAddress(host, port);
         } catch (Exception e) {
-            Log.w(TAG, "解析Discovery响应失败: " + e.getMessage());
             return null;
         }
+    }
+
+    private static boolean isIpv4Literal(String host) {
+        return host != null && host.matches("\\d{1,3}(?:\\.\\d{1,3}){3}");
+    }
+
+    private static String stripZoneId(String host) {
+        if (host == null) return null;
+        int percent = host.indexOf('%');
+        return percent > 0 ? host.substring(0, percent) : host;
     }
 
     /**
@@ -688,26 +1009,32 @@ public class OnvifUtil {
     public static String setVideoEncoderConfiguration(String serviceUrl, String username, String password,
                                                       String configToken, int width, int height,
                                                       int bitrate, int fps, String encoding) {
+        // 先读取设备上的当前完整配置，只改编码/分辨率/帧率/码率，
+        // 避免只发部分字段被设备判为 ter:ConfigModify。
+        VideoEncoderConfig current = null;
         try {
-            String encodingStr = (encoding != null && !encoding.isEmpty()) ? encoding : "H264";
-            String soapBody = "<soap:Body>" +
-                "<trt:SetVideoEncoderConfiguration>" +
-                "<trt:Configuration token=\"" + escapeXml(configToken) + "\">" +
-                "<tt:Name>VideoEncoder</tt:Name>" +
-                "<tt:Encoding>" + encodingStr + "</tt:Encoding>" +
-                "<tt:Resolution><tt:Width>" + width + "</tt:Width><tt:Height>" + height + "</tt:Height></tt:Resolution>" +
-                "<tt:Quality>5</tt:Quality>" +
-                "<tt:RateControl><tt:FrameRateLimit>" + fps + "</tt:FrameRateLimit><tt:BitrateLimit>" + bitrate + "</tt:BitrateLimit></tt:RateControl>" +
-                "</trt:Configuration>" +
-                "<trt:ForcePersistence>true</trt:ForcePersistence>" +
-                "</trt:SetVideoEncoderConfiguration>" +
-                "</soap:Body>";
-            String envelope = buildSoapEnvelope(soapBody, username, password);
-            return sendSoapRequest(resolveMediaServiceUrl(serviceUrl, username, password), envelope, username, password);
+            List<VideoEncoderConfig> configs = parseVideoEncoderConfigurations(
+                    getVideoEncoderConfiguration(serviceUrl, username, password));
+            for (VideoEncoderConfig c : configs) {
+                if (configToken != null && configToken.equals(c.token)) {
+                    current = c;
+                    break;
+                }
+            }
         } catch (Exception e) {
-            Log.e(TAG, "设置视频编码配置失败: " + e.getMessage(), e);
-            return null;
+            Log.w(TAG, "读取当前视频编码配置失败，使用默认字段: " + e.getMessage());
         }
+        if (current == null) {
+            current = new VideoEncoderConfig();
+            current.token = configToken == null ? "" : configToken;
+            current.name = "VideoEncoder";
+        }
+        if (encoding != null && !encoding.isEmpty()) current.encoding = encoding;
+        if (width > 0) current.width = width;
+        if (height > 0) current.height = height;
+        if (fps > 0) current.frameRateLimit = fps;
+        if (bitrate > 0) current.bitrateLimit = bitrate;
+        return setVideoEncoderConfiguration(serviceUrl, username, password, current);
     }
 
     /**
@@ -739,6 +1066,189 @@ public class OnvifUtil {
             height = Integer.parseInt(heightStr);
         } catch (Exception ignored) {}
         return setVideoEncoderConfiguration(serviceUrl, username, password, profileToken, width, height, 4096, 25, encoding);
+    }
+
+    // ========== 视频配置（完整字段读写） ==========
+
+    /**
+     * 视频编码配置的完整字段。
+     *
+     * <p>ONVIF 的 SetVideoEncoderConfiguration 要求提交完整的 VideoEncoderConfiguration，
+     * 只发 Encoding/Resolution 会被不少设备判为 ter:ConfigModify。
+     * 修改时用当前配置填充这个对象，只改用户选的字段，其余原样保留。</p>
+     */
+    public static final class VideoEncoderConfig {
+        public String token = "";
+        public String name = "";
+        public int useCount = 1;
+        public String encoding = "H264";
+        public int width = 1920;
+        public int height = 1080;
+        public int quality = 50;
+        public int frameRateLimit = 25;
+        public int encodingInterval = 1;
+        public int bitrateLimit = 4096;
+        public int govLength = 40;
+        public String h264Profile = "Main";
+        public String multicastAddress = "";
+        public int multicastPort = 0;
+        public int multicastTtl = 0;
+        public boolean multicastAutoStart = false;
+        public String sessionTimeout = "PT00H12M00S";
+    }
+
+    /** 解析 GetVideoEncoderConfigurations 响应 */
+    public static List<VideoEncoderConfig> parseVideoEncoderConfigurations(String response) {
+        List<VideoEncoderConfig> result = new ArrayList<>();
+        if (response == null || response.isEmpty()) return result;
+        try {
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(true);
+            DocumentBuilder builder = factory.newDocumentBuilder();
+            Document doc = builder.parse(new InputSource(new ByteArrayInputStream(response.getBytes(StandardCharsets.UTF_8))));
+
+            NodeList nodes = doc.getElementsByTagNameNS("*", "Configurations");
+            for (int i = 0; i < nodes.getLength(); i++) {
+                org.w3c.dom.Element node = (org.w3c.dom.Element) nodes.item(i);
+                VideoEncoderConfig cfg = new VideoEncoderConfig();
+                cfg.token = node.getAttribute("token");
+                cfg.name = firstText(node, "Name");
+                cfg.useCount = firstInt(node, "UseCount", 1);
+                cfg.encoding = firstText(node, "Encoding");
+                if (cfg.encoding.isEmpty()) cfg.encoding = "H264";
+                cfg.width = firstInt(node, "Width", 0);
+                cfg.height = firstInt(node, "Height", 0);
+                cfg.quality = firstInt(node, "Quality", 50);
+                cfg.frameRateLimit = firstInt(node, "FrameRateLimit", 25);
+                cfg.encodingInterval = firstInt(node, "EncodingInterval", 1);
+                cfg.bitrateLimit = firstInt(node, "BitrateLimit", 0);
+                cfg.govLength = firstInt(node, "GovLength", 40);
+                cfg.h264Profile = firstText(node, "H264Profile");
+                if (cfg.h264Profile.isEmpty()) cfg.h264Profile = firstText(node, "H265Profile");
+                cfg.multicastAddress = firstText(node, "IPv4Address");
+                cfg.multicastPort = firstInt(node, "Port", 0);
+                cfg.multicastTtl = firstInt(node, "TTL", 0);
+                cfg.multicastAutoStart = "true".equalsIgnoreCase(firstText(node, "AutoStart"));
+                cfg.sessionTimeout = firstText(node, "SessionTimeout");
+                if (!cfg.token.isEmpty()) result.add(cfg);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "解析视频编码配置失败: " + e.getMessage());
+        }
+        return result;
+    }
+
+    private static String firstText(org.w3c.dom.Node parent, String localName) {
+        if (!(parent instanceof org.w3c.dom.Element)) return "";
+        NodeList list = ((org.w3c.dom.Element) parent).getElementsByTagNameNS("*", localName);
+        if (list.getLength() == 0) return "";
+        String text = list.item(0).getTextContent();
+        return text == null ? "" : text.trim();
+    }
+
+    private static int firstInt(org.w3c.dom.Node parent, String localName, int def) {
+        String text = firstText(parent, localName);
+        if (text.isEmpty()) return def;
+        try {
+            return (int) Double.parseDouble(text);
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    /** 用完整字段提交视频编码配置（只改调用方设置过的字段，其余按当前配置原样发送） */
+    public static String setVideoEncoderConfiguration(String serviceUrl, String username, String password,
+                                                      VideoEncoderConfig config) {
+        if (config == null || config.token == null || config.token.isEmpty()) {
+            lastErrorMessage = "缺少视频编码配置 Token";
+            return null;
+        }
+        try {
+            String cfg = buildEncoderConfigurationXml(config);
+            String soapBody = "<soap:Body><trt:SetVideoEncoderConfiguration>" + cfg
+                    + "</trt:SetVideoEncoderConfiguration></soap:Body>";
+            String envelope = buildSoapEnvelope(soapBody, username, password);
+            return sendSoapRequest(resolveMediaServiceUrl(serviceUrl, username, password),
+                    envelope, username, password);
+        } catch (Exception e) {
+            Log.e(TAG, "设置视频编码配置失败: " + e.getMessage(), e);
+            return null;
+        }
+    }
+
+    /** 按 ONVIF schema 生成完整的 trt:Configuration 节点 */
+    static String buildEncoderConfigurationXml(VideoEncoderConfig config) {
+        String encoding = (config.encoding == null || config.encoding.isEmpty())
+                ? "H264" : config.encoding.toUpperCase();
+        int width = config.width > 0 ? config.width : 1920;
+        int height = config.height > 0 ? config.height : 1080;
+        int quality = config.quality > 0 ? config.quality : 50;
+        int fps = config.frameRateLimit > 0 ? config.frameRateLimit : 25;
+        int interval = config.encodingInterval > 0 ? config.encodingInterval : 1;
+        int bitrate = config.bitrateLimit > 0 ? config.bitrateLimit : 2000;
+        int govLength = config.govLength > 0 ? config.govLength : 40;
+
+        StringBuilder cfg = new StringBuilder();
+        cfg.append("<trt:Configuration token=\"").append(escapeXml(config.token)).append("\">");
+        cfg.append("<tt:Name>")
+                .append(escapeXml(config.name == null || config.name.isEmpty() ? "VideoEncoder" : config.name))
+                .append("</tt:Name>");
+        cfg.append("<tt:UseCount>").append(Math.max(0, config.useCount)).append("</tt:UseCount>");
+        cfg.append("<tt:Encoding>").append(encoding).append("</tt:Encoding>");
+        cfg.append("<tt:Resolution><tt:Width>").append(width)
+                .append("</tt:Width><tt:Height>").append(height)
+                .append("</tt:Height></tt:Resolution>");
+        cfg.append("<tt:Quality>").append(quality).append("</tt:Quality>");
+        cfg.append("<tt:RateControl>")
+                .append("<tt:FrameRateLimit>").append(fps).append("</tt:FrameRateLimit>")
+                .append("<tt:EncodingInterval>").append(interval).append("</tt:EncodingInterval>")
+                .append("<tt:BitrateLimit>").append(bitrate).append("</tt:BitrateLimit>")
+                .append("</tt:RateControl>");
+
+        if ("H265".equals(encoding) || "H265+".equals(encoding)) {
+            cfg.append("<tt:H265><tt:GovLength>").append(govLength).append("</tt:GovLength>")
+                    .append("<tt:H265Profile>").append(h265Profile(config.h264Profile))
+                    .append("</tt:H265Profile></tt:H265>");
+        } else {
+            cfg.append("<tt:H264><tt:GovLength>").append(govLength).append("</tt:GovLength>")
+                    .append("<tt:H264Profile>").append(h264Profile(config.h264Profile))
+                    .append("</tt:H264Profile></tt:H264>");
+        }
+
+        if (config.multicastAddress != null && !config.multicastAddress.isEmpty()) {
+            cfg.append("<tt:Multicast><tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>")
+                    .append(escapeXml(config.multicastAddress))
+                    .append("</tt:IPv4Address></tt:Address>")
+                    .append("<tt:Port>").append(Math.max(0, config.multicastPort)).append("</tt:Port>")
+                    .append("<tt:TTL>").append(Math.max(0, config.multicastTtl)).append("</tt:TTL>")
+                    .append("<tt:AutoStart>").append(config.multicastAutoStart).append("</tt:AutoStart>")
+                    .append("</tt:Multicast>");
+        }
+        if (config.sessionTimeout != null && !config.sessionTimeout.isEmpty()) {
+            cfg.append("<tt:SessionTimeout>").append(escapeXml(config.sessionTimeout))
+                    .append("</tt:SessionTimeout>");
+        }
+        cfg.append("</trt:Configuration>");
+        return cfg.toString();
+    }
+
+    private static String h264Profile(String value) {
+        if (value == null) return "Main";
+        String lower = value.toLowerCase();
+        if (lower.equals("baseline") || lower.equals("main") || lower.equals("high")
+                || lower.equals("extended")) {
+            return value.substring(0, 1).toUpperCase() + value.substring(1).toLowerCase();
+        }
+        return "Main";
+    }
+
+    private static String h265Profile(String value) {
+        if (value == null) return "Main";
+        String lower = value.toLowerCase();
+        if (lower.equals("main") || lower.equals("main10")) {
+            return value.substring(0, 1).toUpperCase() + value.substring(1).toLowerCase();
+        }
+        return "Main";
     }
 
     // ========== 系统重启 ==========
@@ -1360,6 +1870,24 @@ public class OnvifUtil {
         return "未实现";
     }
 
+    /** 按 VideoEncoderConfiguration Token 查询编码能力范围（比 ProfileToken 更精确） */
+    public static String getVideoEncoderConfigurationOptionsByToken(String serviceUrl, String configToken,
+                                                                    String username, String password) {
+        try {
+            String safeToken = escapeXml(configToken == null ? "" : configToken);
+            String soapBody = "<soap:Body>" +
+                    "<trt:GetVideoEncoderConfigurationOptions>" +
+                    (safeToken.isEmpty() ? "" : "<trt:ConfigurationToken>" + safeToken + "</trt:ConfigurationToken>") +
+                    "</trt:GetVideoEncoderConfigurationOptions>" +
+                    "</soap:Body>";
+            String envelope = buildSoapEnvelope(soapBody, username, password);
+            return sendSoapRequest(resolveMediaServiceUrl(serviceUrl, username, password), envelope, username, password);
+        } catch (Exception e) {
+            Log.e(TAG, "获取编码参数范围失败: " + e.getMessage(), e);
+            return null;
+        }
+    }
+
     public static String getVideoEncoderConfigurationOptions(String serviceUrl, String token, String username, String password) {
         try {
             String safeToken = escapeXml(token == null ? "" : token);
@@ -1560,6 +2088,48 @@ public class OnvifUtil {
         }
     }
 
+    /**
+     * 从 SOAP Body 推导 SOAP 1.2 的 action。
+     *
+     * <p>不少设备（实测 TpseeCAM/部分海康固件）要求请求的 Content-Type 里带 action，
+     * 否则直接回 wsa:ActionNotSupported。这里按 Body 第一个元素的前缀 + 命名空间自动生成，
+     * 不用为每个操作单独维护映射表。</p>
+     */
+    private static String deriveSoapAction(String envelope) {
+        if (envelope == null || envelope.isEmpty()) return null;
+        try {
+            java.util.regex.Matcher bodyMatcher = java.util.regex.Pattern
+                    .compile("<(?:[\\w.-]+:)?Body[^>]*>(.*)", java.util.regex.Pattern.DOTALL)
+                    .matcher(envelope);
+            String body = bodyMatcher.find() ? bodyMatcher.group(1) : envelope;
+
+            java.util.regex.Matcher opMatcher = java.util.regex.Pattern
+                    .compile("<([\\w.-]+):([A-Za-z0-9_]+)[\\s/>]")
+                    .matcher(body);
+            if (!opMatcher.find()) return null;
+
+            String prefix = opMatcher.group(1);
+            String operation = opMatcher.group(2);
+            java.util.regex.Matcher nsMatcher = java.util.regex.Pattern
+                    .compile("xmlns:" + java.util.regex.Pattern.quote(prefix) + "=\"([^\"]+)\"")
+                    .matcher(envelope);
+            if (!nsMatcher.find()) return null;
+
+            String namespace = nsMatcher.group(1);
+            if (!namespace.contains("onvif.org")) return null;
+            return namespace + "/" + operation;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** SOAP 请求的 Content-Type：有 action 时带上，兼容严格要求 wsa:Action 的设备 */
+    private static MediaType soapMediaTypeFor(String envelope) {
+        String action = deriveSoapAction(envelope);
+        if (action == null || action.isEmpty()) return SOAP_MEDIA_TYPE;
+        return MediaType.parse("application/soap+xml; charset=utf-8; action=\"" + action + "\"");
+    }
+
     private static String sendSoapRequest(String serviceUrl, String envelope) {
         return sendSoapRequestWithAuth(serviceUrl, envelope, null, null, 0);
     }
@@ -1581,7 +2151,7 @@ public class OnvifUtil {
         try {
             Request.Builder requestBuilder = new Request.Builder()
                     .url(serviceUrl)
-                    .post(RequestBody.create(envelope, SOAP_MEDIA_TYPE));
+                    .post(RequestBody.create(envelope, soapMediaTypeFor(envelope)));
 
             // 如果有认证信息，添加Authorization头
             if (username != null && password != null) {
@@ -1618,7 +2188,7 @@ public class OnvifUtil {
                             extractSoapBody(envelope), username, password);
                         Request.Builder digestBuilder = new Request.Builder()
                                 .url(serviceUrl)
-                                .post(RequestBody.create(digestEnvelope, SOAP_MEDIA_TYPE));
+                                .post(RequestBody.create(digestEnvelope, soapMediaTypeFor(digestEnvelope)));
                         Request digestRequest = digestBuilder.build();
                         try (Response digestResp = CLIENT.newCall(digestRequest).execute()) {
                             if (digestResp.isSuccessful()) {
@@ -1713,7 +2283,7 @@ public class OnvifUtil {
 
             Request request = new Request.Builder()
                     .url(serviceUrl)
-                    .post(RequestBody.create(envelope, SOAP_MEDIA_TYPE))
+                    .post(RequestBody.create(envelope, soapMediaTypeFor(envelope)))
                     .header("Authorization", authBuilder.toString())
                     .build();
 

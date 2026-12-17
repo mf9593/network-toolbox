@@ -55,10 +55,12 @@ public final class ThemeAccentTinter {
             Context context = root.getContext();
             if (context == null) return;
             Activity activity = findActivity(context);
-            // 用布局里的 browserRoot 作为唯一标记：decorView 的 context 可能是
-            // ContextThemeWrapper/ContextImpl，不能靠 context 判断浏览器；弹窗里
-            // 不会包含 browserRoot，因此也不会误跳过弹窗背景。
-            boolean browserRoot = root.findViewById(R.id.browserRoot) != null;
+            // 内置浏览器（desktopbrowser）使用自己的纯白/纯黑主题，不参与主 App 的
+            // 强调色调和。decorView 的 context 可能是 ContextThemeWrapper/ContextImpl，
+            // 不能靠 context 判断，改用 Activity 类名（浏览器页都在
+            // com.networktool.app.browser 包下）；弹窗不在该包里，正常参与调和。
+            boolean browserRoot = activity != null
+                    && activity.getClass().getName().startsWith("com.networktool.app.browser.");
             Palette palette = new Palette(context, browserRoot);
             walk(root, palette);
             // 只有 Activity 的 decor 才改系统栏；弹窗/局部 View 不要动 Activity 的窗口

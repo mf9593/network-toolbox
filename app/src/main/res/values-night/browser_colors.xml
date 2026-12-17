@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="db_brand_primary">#8AB4F8</color>
+    <color name="db_on_primary">#062E6F</color>
+    <color name="db_primary_container">#0842A0</color>
+    <color name="db_on_primary_container">#D3E3FD</color>
+
+    <color name="db_surface">#1F1F1F</color>
+    <color name="db_on_surface">#E3E3E3</color>
+    <color name="db_surface_variant">#2B2B2B</color>
+    <color name="db_on_surface_variant">#9AA0A6</color>
+    <color name="db_outline">#3C4043</color>
+    <color name="db_dialog_surface">#2B2B2B</color>
+    <color name="db_page_background">#1F1F1F</color>
+    <!-- 深色下的崩溃文字色：提亮，保证在 #2B2B2B 上有足够对比 -->
+    <color name="db_log_crash">#F28B82</color>
+    <color name="db_tab_selected">#3A3A3A</color>
+    <color name="db_tab_unselected">#00000000</color>
+</resources>

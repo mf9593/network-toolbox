@@ -44,7 +44,6 @@ import com.networktool.app.util.FullscreenHelper;
 import com.networktool.app.util.NetworkUtils;
 import com.networktool.app.util.OnvifUtil;
 import com.networktool.app.util.ThemeManager;
-import com.networktool.app.activity.tool.WebViewActivity;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -486,13 +485,30 @@ public class OnvifActivity extends AppCompatActivity {
         isScanning = true;
         scanButton.setEnabled(false);
         scanProgressBar.setVisibility(View.VISIBLE);
-        scanStatusText.setText("正在扫描局域网内的Onvif设备...");
+        scanStatusText.setText("正在扫描局域网内的 Onvif 设备（约 "
+                + (OnvifUtil.DEFAULT_DISCOVERY_TIMEOUT_MS / 1000) + " 秒）...");
 
-        // 在后台线程执行扫描（使用线程池，不阻塞UI）
+        // 先清空列表：扫描过程中发现的设备会实时加进来
+        adapter.setDevices(new ArrayList<>());
+        updateDeviceCount();
+        emptyView.setVisibility(View.GONE);
+        recyclerView.setVisibility(View.VISIBLE);
+
+        final long startTime = System.currentTimeMillis();
+
+        // 在后台线程执行扫描（多轮 Probe + 持续监听，不阻塞UI）
         executorService.execute(() -> {
             try {
-                // 调用OnvifUtil发现设备（此调用会阻塞最多5秒）
-                List<OnvifDevice> discoveredDevices = OnvifUtil.discoverDevices(OnvifActivity.this);
+                List<OnvifDevice> discoveredDevices = OnvifUtil.discoverDevices(
+                        OnvifActivity.this,
+                        OnvifUtil.DEFAULT_DISCOVERY_TIMEOUT_MS,
+                        device -> runOnUiThreadSafe(() -> {
+                            if (!isScanning) return;
+                            adapter.upsertDevice(device);
+                            updateDeviceCount();
+                            scanStatusText.setText("正在扫描… 已发现 "
+                                    + adapter.getItemCount() + " 个设备");
+                        }));
 
                 // 安全检查：确保设备列表不为null
                 final List<OnvifDevice> devices = (discoveredDevices != null) ? discoveredDevices : new ArrayList<>();
@@ -510,17 +526,20 @@ public class OnvifActivity extends AppCompatActivity {
                     AppErrorLogger.logError(TAG, "设备排序失败: " + sortEx.getMessage(), sortEx);
                 }
 
+                final long cost = System.currentTimeMillis() - startTime;
+
                 // Activity状态检查后再更新UI
                 runOnUiThreadSafe(() -> {
                     adapter.setDevices(devices);
                     updateDeviceCount();
 
                     if (devices.isEmpty()) {
-                        scanStatusText.setText("未发现Onvif设备");
+                        scanStatusText.setText("未发现Onvif设备（已扫描 " + (cost / 1000) + " 秒）");
                         emptyView.setVisibility(View.VISIBLE);
                         recyclerView.setVisibility(View.GONE);
                     } else {
-                        scanStatusText.setText("发现 " + devices.size() + " 个Onvif设备");
+                        scanStatusText.setText("发现 " + devices.size() + " 个Onvif设备（扫描 "
+                                + (cost / 1000) + " 秒）");
                         emptyView.setVisibility(View.GONE);
                         recyclerView.setVisibility(View.VISIBLE);
                         Toast.makeText(OnvifActivity.this, "发现 " + devices.size() + " 个设备", Toast.LENGTH_SHORT).show();
@@ -1402,7 +1421,7 @@ public class OnvifActivity extends AppCompatActivity {
 
     /**
      * 打开设备 Web 后台管理页面
-     * 使用内置浏览器（WebViewActivity）访问设备的 HTTP 界面
+     * 使用内置浏览器（desktopbrowser）访问设备的 HTTP 界面
      *
      * @param device 设备对象
      */
@@ -1410,10 +1429,7 @@ public class OnvifActivity extends AppCompatActivity {
         String url = "http://" + device.getIpAddress() + ":" + device.getPort();
         String title = device.getDisplayName() + " - 后台管理";
 
-        Intent intent = new Intent(this, WebViewActivity.class);
-        intent.putExtra(WebViewActivity.EXTRA_URL, url);
-        intent.putExtra(WebViewActivity.EXTRA_TITLE, title);
-        startActivity(intent);
+        com.networktool.app.util.UrlOpenHelper.openInternal(this, url, title);
     }
 
     /**
@@ -1492,10 +1508,61 @@ public class OnvifActivity extends AppCompatActivity {
                    .replace("'", "&apos;");
     }
 
+    // ========== 视频配置：获取 / 修改 ==========
+
+    /** Profile 及其视频编码配置的关键字段 */
+    private static class ProfileInfo {
+        String token = "";
+        String name = "";
+        String encoding = "";
+        String resolution = "";
+        String videoEncoderToken = "";
+        int width, height;
+        int quality, frameRate, encodingInterval, bitrate;
+        int govLength;
+        String h264Profile = "";
+        String multicastAddress = "";
+        int multicastPort, multicastTtl;
+        boolean multicastAutoStart;
+        String sessionTimeout = "";
+
+        /** 名称/Token 里带 sub/ext 的当作子码流 */
+        boolean isSubStream() {
+            String n = name == null ? "" : name.toLowerCase();
+            String t = token == null ? "" : token.toLowerCase();
+            return n.contains("sub") || t.contains("sub") || n.contains("ext") || t.contains("ext");
+        }
+
+        String encoderToken() {
+            return videoEncoderToken != null && !videoEncoderToken.isEmpty()
+                    ? videoEncoderToken : token;
+        }
+    }
+
+    /** 设备声明的编码能力范围（来自 GetVideoEncoderConfigurationOptions） */
+    private static class EncoderOptions {
+        final java.util.LinkedHashMap<String, java.util.List<String>> resolutions =
+                new java.util.LinkedHashMap<>();
+        boolean supportsH264;
+        boolean supportsH265;
+        int fpsMin = -1, fpsMax = -1;
+        int qualityMin = -1, qualityMax = -1;
+        int bitrateMin = -1, bitrateMax = -1;
+
+        java.util.List<String> resolutionsFor(String encoding) {
+            java.util.List<String> list = resolutions.get(encoding == null ? "" : encoding.toUpperCase());
+            return list != null ? list : new java.util.ArrayList<>();
+        }
+
+        boolean supports(String encoding) {
+            if ("H265".equalsIgnoreCase(encoding)) return supportsH265;
+            if ("H264".equalsIgnoreCase(encoding)) return supportsH264;
+            return false;
+        }
+    }
+
     /**
-     * 显示获取视频配置对话框 - 显示当前设备的分辨率和编码格式信息
-     *
-     * @param device 设备对象
+     * 获取视频配置：显示每个码流的完整编码参数，以及设备实际支持的分辨率。
      */
     private void showGetVideoConfigDialogNew(OnvifDevice device) {
         if (!device.isAuthenticated()) {
@@ -1507,7 +1574,6 @@ public class OnvifActivity extends AppCompatActivity {
 
         executorService.execute(() -> {
             try {
-                // 获取Profiles
                 String profilesResponse = OnvifUtil.getProfiles(
                         device.getServiceUrl(), device.getUsername(), device.getPassword());
 
@@ -1520,9 +1586,7 @@ public class OnvifActivity extends AppCompatActivity {
                     return;
                 }
 
-                // 解析Profiles
                 java.util.List<ProfileInfo> profiles = parseProfiles(profilesResponse);
-
                 if (profiles.isEmpty()) {
                     mainHandler.post(() -> {
                         scanStatusText.setText("未找到视频配置");
@@ -1531,31 +1595,67 @@ public class OnvifActivity extends AppCompatActivity {
                     return;
                 }
 
-                // 构建显示信息
-                StringBuilder info = new StringBuilder();
-                info.append("视频配置信息:\n\n");
-
-                for (ProfileInfo profile : profiles) {
-                    String streamType = "未知";
-                    String nameLower = profile.name != null ? profile.name.toLowerCase() : "";
-                    String tokenLower = profile.token != null ? profile.token.toLowerCase() : "";
-
-                    if (nameLower.contains("sub") || tokenLower.contains("sub") ||
-                        nameLower.contains("ext") || tokenLower.contains("ext")) {
-                        streamType = "子码流";
-                    } else {
-                        streamType = "主码流";
+                // GetVideoEncoderConfigurations 比 GetProfiles 更权威，用它校正一遍
+                java.util.Map<String, OnvifUtil.VideoEncoderConfig> configs = new java.util.HashMap<>();
+                try {
+                    String cfgResponse = OnvifUtil.getVideoEncoderConfiguration(
+                            device.getServiceUrl(), device.getUsername(), device.getPassword());
+                    for (OnvifUtil.VideoEncoderConfig cfg
+                            : OnvifUtil.parseVideoEncoderConfigurations(cfgResponse)) {
+                        configs.put(cfg.token, cfg);
                     }
+                } catch (Exception ignored) {
+                }
 
-                    info.append("【").append(streamType).append("】\n");
-                    info.append("  Token: ").append(profile.token).append("\n");
-                    info.append("  名称: ").append(profile.name != null ? profile.name : "N/A").append("\n");
-                    info.append("  编码: ").append(profile.encoding != null && !profile.encoding.isEmpty() ? profile.encoding : "N/A").append("\n");
-                    info.append("  分辨率: ").append(profile.resolution != null && !profile.resolution.isEmpty() ? profile.resolution : "N/A").append("\n\n");
+                StringBuilder info = new StringBuilder();
+                for (ProfileInfo profile : profiles) {
+                    OnvifUtil.VideoEncoderConfig cfg = configs.get(profile.encoderToken());
+                    String encoding = cfg != null && !cfg.encoding.isEmpty() ? cfg.encoding : profile.encoding;
+                    int width = cfg != null && cfg.width > 0 ? cfg.width : profile.width;
+                    int height = cfg != null && cfg.height > 0 ? cfg.height : profile.height;
+                    int fps = cfg != null && cfg.frameRateLimit > 0 ? cfg.frameRateLimit : profile.frameRate;
+                    int bitrate = cfg != null && cfg.bitrateLimit > 0 ? cfg.bitrateLimit : profile.bitrate;
+                    int quality = cfg != null && cfg.quality > 0 ? cfg.quality : profile.quality;
+                    int govLength = cfg != null && cfg.govLength > 0 ? cfg.govLength : profile.govLength;
+
+                    info.append(profile.isSubStream() ? "【子码流】" : "【主码流】").append('\n');
+                    info.append("  名称: ").append(profile.name.isEmpty() ? "N/A" : profile.name).append('\n');
+                    info.append("  Token: ").append(profile.encoderToken()).append('\n');
+                    info.append("  编码: ").append(encoding.isEmpty() ? "N/A" : encoding).append('\n');
+                    info.append("  分辨率: ")
+                            .append(width > 0 && height > 0 ? width + "x" + height : "N/A").append('\n');
+                    info.append("  帧率: ").append(fps > 0 ? fps + " fps" : "N/A").append('\n');
+                    info.append("  码率: ").append(bitrate > 0 ? bitrate + " kbps" : "N/A").append('\n');
+                    info.append("  画质: ").append(quality > 0 ? String.valueOf(quality) : "N/A").append('\n');
+                    if (govLength > 0) {
+                        info.append("  关键帧间隔: ").append(govLength).append('\n');
+                    }
+                    if (!profile.h264Profile.isEmpty()) {
+                        info.append("  H264 Profile: ").append(profile.h264Profile).append('\n');
+                    }
+                    info.append('\n');
+                }
+
+                // 设备上报的支持分辨率：用于核对“修改视频配置”里的选项
+                java.util.Set<String> queried = new java.util.HashSet<>();
+                for (ProfileInfo profile : profiles) {
+                    if (profile.encoderToken().isEmpty() || !queried.add(profile.encoderToken())) continue;
+                    EncoderOptions options = fetchEncoderOptions(device, profile.encoderToken());
+                    java.util.List<String> list = options.resolutionsFor(profile.encoding);
+                    if (list.isEmpty()) list = options.resolutionsFor("H264");
+                    info.append(profile.isSubStream() ? "子码流支持: " : "主码流支持: ");
+                    if (list.isEmpty()) {
+                        info.append("设备未上报\n");
+                    } else {
+                        for (int i = 0; i < list.size(); i++) {
+                            if (i > 0) info.append(" / ");
+                            info.append(list.get(i));
+                        }
+                        info.append('\n');
+                    }
                 }
 
                 final String displayInfo = info.toString();
-
                 mainHandler.post(() -> {
                     scanStatusText.setText("视频配置获取成功");
                     new com.networktool.app.util.ThemedAlertDialogBuilder(this)
@@ -1574,13 +1674,9 @@ public class OnvifActivity extends AppCompatActivity {
             }
         });
     }
-    
+
     /**
-     * 显示修改视频配置对话框（天视通协议）
-     *
-     * 自动获取主码流和子码流的token，用户选择码流、编码格式和分辨率后应用配置。
-     *
-     * @param device 设备对象
+     * 显示修改视频配置对话框
      */
     private void showVideoConfigDialog(OnvifDevice device) {
         if (!device.isAuthenticated()) {
@@ -1589,21 +1685,18 @@ public class OnvifActivity extends AppCompatActivity {
         }
 
         try {
-            // 创建主布局
             android.widget.ScrollView scrollView = new android.widget.ScrollView(this);
             android.widget.LinearLayout mainLayout = new android.widget.LinearLayout(this);
             mainLayout.setOrientation(android.widget.LinearLayout.VERTICAL);
             mainLayout.setPadding(32, 24, 32, 24);
             scrollView.addView(mainLayout);
 
-            // 加载提示
             TextView loadingText = new TextView(this);
             loadingText.setText("正在获取配置信息...");
             loadingText.setTextSize(14);
             loadingText.setTextColor(getColor(android.R.color.darker_gray));
             mainLayout.addView(loadingText);
 
-            // 显示对话框
             androidx.appcompat.app.AlertDialog[] alertDialog = new androidx.appcompat.app.AlertDialog[1];
 
             MaterialAlertDialogBuilder dialogBuilder = new com.networktool.app.util.ThemedAlertDialogBuilder(this)
@@ -1611,52 +1704,40 @@ public class OnvifActivity extends AppCompatActivity {
                     .setView(scrollView)
                     .setNegativeButton("取消", null)
                     .setPositiveButton("应用配置", (dialog, which) -> {
-                        // 这个会被自定义点击事件覆盖
+                        // 实际点击事件在 buildVideoConfigDialog 里覆盖
                     });
 
             alertDialog[0] = dialogBuilder.create();
             alertDialog[0].show();
 
-            // 获取Profiles和分辨率选项
             fetchVideoConfigOptions(device, loadingText, mainLayout, alertDialog);
         } catch (Exception e) {
             AppErrorLogger.logError(TAG, "打开视频配置对话框失败: " + e.getMessage(), e);
             Toast.makeText(this, "打开视频配置失败: " + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
     }
-    
+
     /**
-     * 获取视频配置选项（Profiles和分辨率）
+     * 获取视频配置选项（Profiles、编码能力、分辨率）
      */
     private void fetchVideoConfigOptions(OnvifDevice device, TextView loadingText,
-                                          android.widget.LinearLayout mainLayout,
-                                          androidx.appcompat.app.AlertDialog[] alertDialogRef) {
+                                         android.widget.LinearLayout mainLayout,
+                                         androidx.appcompat.app.AlertDialog[] alertDialogRef) {
         executorService.execute(() -> {
             try {
-                AppErrorLogger.logDebug(TAG, "开始获取视频配置选项");
-
-                // 步骤1: 获取Profiles
                 String profilesResponse = OnvifUtil.getProfiles(
                         device.getServiceUrl(), device.getUsername(), device.getPassword());
 
                 if (profilesResponse == null || profilesResponse.isEmpty()) {
-                    AppErrorLogger.logError(TAG, "获取Profiles响应为空");
                     mainHandler.post(() -> {
-                        loadingText.setText("获取Profiles失败: 响应为空");
+                        loadingText.setText("获取Profiles失败：" + reasonSuffix("响应为空"));
                         loadingText.setTextColor(getColor(android.R.color.holo_red_dark));
                     });
                     return;
                 }
 
-                AppErrorLogger.logDebug(TAG, "Profiles响应长度: " + profilesResponse.length());
-
-                // 解析Profiles
                 java.util.List<ProfileInfo> profiles = parseProfiles(profilesResponse);
-
-                AppErrorLogger.logDebug(TAG, "解析到 " + profiles.size() + " 个 Profiles");
-
                 if (profiles.isEmpty()) {
-                    AppErrorLogger.logError(TAG, "未找到Profile，响应内容: " + profilesResponse.substring(0, Math.min(500, profilesResponse.length())));
                     mainHandler.post(() -> {
                         loadingText.setText("未找到Profile，请确认设备支持ONVIF Media服务");
                         loadingText.setTextColor(getColor(android.R.color.holo_red_dark));
@@ -1664,28 +1745,36 @@ public class OnvifActivity extends AppCompatActivity {
                     return;
                 }
 
-                // 分离主码流和子码流
+                // 分离主/子码流
                 java.util.List<ProfileInfo> mainProfiles = new java.util.ArrayList<>();
                 java.util.List<ProfileInfo> subProfiles = new java.util.ArrayList<>();
-
                 for (ProfileInfo profile : profiles) {
-                    String name = profile.name.toLowerCase();
-                    String token = profile.token.toLowerCase();
-                    if (name.contains("sub") || token.contains("sub") || name.contains("ext") || token.contains("ext")) {
+                    if (profile.isSubStream()) {
                         subProfiles.add(profile);
                     } else {
                         mainProfiles.add(profile);
                     }
                 }
+                if (mainProfiles.isEmpty()) {
+                    mainProfiles.add(subProfiles.get(0));
+                }
 
-                // 保存设备信息供后续使用
+                // 按编码配置 Token 查询设备支持的分辨率/编码，界面只展示设备真实支持的项
+                java.util.Map<String, EncoderOptions> optionsMap = new java.util.HashMap<>();
+                for (ProfileInfo profile : profiles) {
+                    String token = profile.encoderToken();
+                    if (token.isEmpty() || optionsMap.containsKey(token)) continue;
+                    optionsMap.put(token, fetchEncoderOptions(device, token));
+                }
+
                 final java.util.List<ProfileInfo> finalMainProfiles = mainProfiles;
                 final java.util.List<ProfileInfo> finalSubProfiles = subProfiles;
+                final java.util.Map<String, EncoderOptions> finalOptions = optionsMap;
 
                 mainHandler.post(() -> {
                     loadingText.setVisibility(View.GONE);
                     buildVideoConfigDialog(device, mainLayout, alertDialogRef,
-                                          finalMainProfiles, finalSubProfiles);
+                            finalMainProfiles, finalSubProfiles, finalOptions);
                 });
 
             } catch (Exception e) {
@@ -1697,553 +1786,472 @@ public class OnvifActivity extends AppCompatActivity {
             }
         });
     }
-    
-    /**
-     * Profile信息类
-     */
-    private static class ProfileInfo {
-        String token;
-        String name;
-        String encoding;
-        String resolution;
-        String videoEncoderToken;
 
-        ProfileInfo(String token, String name, String encoding, String resolution, String videoEncoderToken) {
-            this.token = token;
-            this.name = name;
-            this.encoding = encoding;
-            this.resolution = resolution;
-            this.videoEncoderToken = videoEncoderToken;
+    /** 查询某编码配置支持的分辨率/编码/范围 */
+    private EncoderOptions fetchEncoderOptions(OnvifDevice device, String encoderToken) {
+        EncoderOptions options = new EncoderOptions();
+        if (encoderToken == null || encoderToken.isEmpty()) {
+            options.supportsH264 = true;
+            return options;
         }
-    }
-    
-    /**
-     * 获取XML节点文本内容
-     */
-    private String getXmlNodeText(org.w3c.dom.Element parent, String tagName) {
-        org.w3c.dom.NodeList list = parent.getElementsByTagName(tagName);
-        if (list.getLength() == 0) {
-            list = parent.getElementsByTagName("tt:" + tagName);
-        }
-        if (list.getLength() > 0) {
-            return list.item(0).getTextContent();
-        }
-        return "";
-    }
-
-    /**
-     * 解析Profiles响应
-     *
-     * 支持多种ONVIF设备品牌，包括天视通、海康、大华等
-     * 命名空间可能是 trt:Profiles 或 tt:Profiles
-     */
-    private java.util.List<ProfileInfo> parseProfiles(String response) {
-        java.util.List<ProfileInfo> profiles = new java.util.ArrayList<>();
         try {
-            // 使用 XML DOM 解析
-            javax.xml.parsers.DocumentBuilderFactory factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+            String response = OnvifUtil.getVideoEncoderConfigurationOptionsByToken(
+                    device.getServiceUrl(), encoderToken, device.getUsername(), device.getPassword());
+            return parseEncoderOptions(response);
+        } catch (Exception e) {
+            AppErrorLogger.logWarning(TAG, "获取编码选项失败: " + e.getMessage());
+            options.supportsH264 = true;
+            return options;
+        }
+    }
+
+    private EncoderOptions parseEncoderOptions(String response) {
+        EncoderOptions options = new EncoderOptions();
+        if (response == null || response.isEmpty()) {
+            options.supportsH264 = true;
+            return options;
+        }
+        try {
+            javax.xml.parsers.DocumentBuilderFactory factory =
+                    javax.xml.parsers.DocumentBuilderFactory.newInstance();
             factory.setNamespaceAware(true);
-            factory.setValidating(false);
             javax.xml.parsers.DocumentBuilder builder = factory.newDocumentBuilder();
             org.w3c.dom.Document doc = builder.parse(new org.xml.sax.InputSource(new java.io.StringReader(response)));
+            org.w3c.dom.Element root = doc.getDocumentElement();
 
-            // 尝试多种标签名查找Profiles
-            org.w3c.dom.NodeList profileNodes = doc.getElementsByTagNameNS("*", "Profiles");
-
-            if (profileNodes.getLength() == 0) {
-                // 回退到带命名空间前缀的查找
-                profileNodes = doc.getElementsByTagName("trt:Profiles");
+            org.w3c.dom.Element qualityRange = findElement(root, "QualityRange");
+            if (qualityRange != null) {
+                options.qualityMin = xmlInt(qualityRange, "Min", -1);
+                options.qualityMax = xmlInt(qualityRange, "Max", -1);
             }
-            if (profileNodes.getLength() == 0) {
-                profileNodes = doc.getElementsByTagName("tt:Profiles");
+            org.w3c.dom.Element fpsRange = findElement(root, "FrameRateRange");
+            if (fpsRange != null) {
+                options.fpsMin = xmlInt(fpsRange, "Min", -1);
+                options.fpsMax = xmlInt(fpsRange, "Max", -1);
             }
-            if (profileNodes.getLength() == 0) {
-                // 尝试不带命名空间的查找
-                profileNodes = doc.getElementsByTagName("Profiles");
+            org.w3c.dom.Element bitrateRange = findElement(root, "BitrateRange");
+            if (bitrateRange != null) {
+                options.bitrateMin = xmlInt(bitrateRange, "Min", -1);
+                options.bitrateMax = xmlInt(bitrateRange, "Max", -1);
             }
 
-            AppErrorLogger.logDebug(TAG, "找到 " + profileNodes.getLength() + " 个 Profiles 节点");
-
-            for (int i = 0; i < profileNodes.getLength(); i++) {
-                try {
-                    org.w3c.dom.Element profile = (org.w3c.dom.Element) profileNodes.item(i);
-                    String token = profile.getAttribute("token");
-                    String name = profile.getAttribute("Name");
-
-                    // 如果name为空，尝试获取子元素Name
-                    if (name == null || name.isEmpty()) {
-                        name = getXmlNodeText(profile, "Name");
-                    }
-
-                    String encoding = "";
-                    String resolution = "";
-                    String videoEncoderToken = "";
-
-                    // 获取VideoEncoderConfiguration
-                    org.w3c.dom.NodeList vecList = profile.getElementsByTagNameNS("*", "VideoEncoderConfiguration");
-                    if (vecList.getLength() == 0) {
-                        vecList = profile.getElementsByTagName("tt:VideoEncoderConfiguration");
-                    }
-                    if (vecList.getLength() == 0) {
-                        vecList = profile.getElementsByTagName("VideoEncoderConfiguration");
-                    }
-
-                    if (vecList.getLength() > 0) {
-                        org.w3c.dom.Element vec = (org.w3c.dom.Element) vecList.item(0);
-                        // 获取VideoEncoderConfiguration token（SetVideoEncoderConfiguration需要此token，不是Profile token）
-                        videoEncoderToken = vec.getAttribute("token");
-                        if (videoEncoderToken == null) videoEncoderToken = "";
-                        encoding = getXmlNodeText(vec, "Encoding");
-
-                        // 尝试读取非标准编码字段（部分厂商使用自定义标签）
-                        if (encoding.isEmpty() || encoding.equalsIgnoreCase("H264")) {
-                            String codecType = getXmlNodeText(vec, "VideoCodecType");
-                            if (!codecType.isEmpty()) {
-                                // H.265 或 H.265+ 的非标准标识
-                                if (codecType.contains("265") || codecType.contains("HEVC")) {
-                                    encoding = "H265";
-                                    // 检查是否有 + 标识（H265+ 智能编码）
-                                    if (codecType.contains("+")) {
-                                        encoding = "H265+";
-                                    }
-                                } else if (codecType.contains("264")) {
-                                    encoding = "H264";
-                                }
-                            }
-                        }
-
-                        // HEVC 即 H265
-                        if (encoding.equalsIgnoreCase("HEVC")) {
-                            encoding = "H265";
-                        }
-
-                        // 尝试从 Profile 名称推断编码（天视通等部分厂商）
-                        if (encoding.isEmpty() || encoding.equalsIgnoreCase("H264")) {
-                            String profileNameLower = (name != null ? name.toLowerCase() : "");
-                            String profileTokenLower = (token != null ? token.toLowerCase() : "");
-                            if (profileNameLower.contains("h265") || profileTokenLower.contains("h265")) {
-                                encoding = "H265";
-                            }
-                            if (profileNameLower.contains("h265+") || profileTokenLower.contains("h265+")) {
-                                encoding = "H265+";
-                            }
-                        }
-
-                        org.w3c.dom.NodeList resList = vec.getElementsByTagNameNS("*", "Resolution");
-                        if (resList.getLength() == 0) {
-                            resList = vec.getElementsByTagName("tt:Resolution");
-                        }
-                        if (resList.getLength() == 0) {
-                            resList = vec.getElementsByTagName("Resolution");
-                        }
-
-                        if (resList.getLength() > 0) {
-                            org.w3c.dom.Element res = (org.w3c.dom.Element) resList.item(0);
-                            String width = getXmlNodeText(res, "Width");
-                            String height = getXmlNodeText(res, "Height");
-                            if (!width.isEmpty() && !height.isEmpty()) {
-                                resolution = width + "x" + height;
-                            }
-                        }
-                    }
-
-                    AppErrorLogger.logDebug(TAG, "解析到Profile: token=" + token + ", name=" + name +
-                                          ", encoding=" + encoding + ", resolution=" + resolution);
-                    profiles.add(new ProfileInfo(token, name, encoding, resolution, videoEncoderToken));
-                } catch (Exception e) {
-                    AppErrorLogger.logWarning(TAG, "解析单个Profile节点失败: " + e.getMessage());
-                }
+            boolean hasH264 = findElement(root, "H264") != null;
+            boolean hasH265 = findElement(root, "H265") != null;
+            options.supportsH264 = hasH264;
+            options.supportsH265 = hasH265;
+            if (!hasH264 && !hasH265) {
+                options.supportsH264 = true;
+            }
+            if (hasH264) {
+                options.resolutions.put("H264", collectResolutions(root, "H264"));
+            }
+            if (hasH265) {
+                options.resolutions.put("H265", collectResolutions(root, "H265"));
             }
         } catch (Exception e) {
-            AppErrorLogger.logError(TAG, "解析Profiles失败: " + e.getMessage(), e);
+            AppErrorLogger.logWarning(TAG, "解析编码选项失败: " + e.getMessage());
+            options.supportsH264 = true;
         }
-        return profiles;
+        return options;
     }
-    
+
+    private java.util.List<String> collectResolutions(org.w3c.dom.Element root, String encodingTag) {
+        java.util.List<String> result = new java.util.ArrayList<>();
+        org.w3c.dom.NodeList encoders = root.getElementsByTagNameNS("*", encodingTag);
+        for (int i = 0; i < encoders.getLength(); i++) {
+            org.w3c.dom.Element encoder = (org.w3c.dom.Element) encoders.item(i);
+            org.w3c.dom.NodeList list = encoder.getElementsByTagNameNS("*", "ResolutionsAvailable");
+            for (int j = 0; j < list.getLength(); j++) {
+                org.w3c.dom.Element res = (org.w3c.dom.Element) list.item(j);
+                int width = xmlInt(res, "Width", 0);
+                int height = xmlInt(res, "Height", 0);
+                if (width <= 0 || height <= 0) continue;
+                String key = width + "x" + height;
+                if (!result.contains(key)) result.add(key);
+            }
+        }
+        result.sort((a, b) -> {
+            String[] pa = a.split("x");
+            String[] pb = b.split("x");
+            int wa = parseIntSafe(pa[0]);
+            int wb = parseIntSafe(pb[0]);
+            if (wa != wb) return Integer.compare(wb, wa);
+            return Integer.compare(parseIntSafe(pb.length > 1 ? pb[1] : "0"),
+                    parseIntSafe(pa.length > 1 ? pa[1] : "0"));
+        });
+        return result;
+    }
+
+    private int parseIntSafe(String value) {
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     /**
      * 构建视频配置对话框内容
      */
     private void buildVideoConfigDialog(OnvifDevice device, android.widget.LinearLayout mainLayout,
                                         androidx.appcompat.app.AlertDialog[] alertDialogRef,
                                         java.util.List<ProfileInfo> mainProfiles,
-                                        java.util.List<ProfileInfo> subProfiles) {
+                                        java.util.List<ProfileInfo> subProfiles,
+                                        java.util.Map<String, EncoderOptions> optionsMap) {
         mainLayout.removeAllViews();
         mainLayout.setOrientation(android.widget.LinearLayout.VERTICAL);
-        
+
+        final boolean hasMain = !mainProfiles.isEmpty();
+        final boolean hasSub = !subProfiles.isEmpty();
+
         // 码流选择
         TextView streamLabel = new TextView(this);
         streamLabel.setText("码流类型:");
         streamLabel.setTextSize(14);
         streamLabel.setTextColor(getColor(android.R.color.darker_gray));
         mainLayout.addView(streamLabel);
-        
+
         Spinner streamSpinner = new Spinner(this);
-        String[] streamOptions = {"主码流", "子码流"};
+        String[] streamOptions = (hasMain && hasSub)
+                ? new String[]{"主码流", "子码流"}
+                : new String[]{hasMain ? "主码流" : "子码流"};
         android.widget.ArrayAdapter<String> streamAdapter = new android.widget.ArrayAdapter<>(
                 this, android.R.layout.simple_spinner_item, streamOptions);
         streamAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         streamSpinner.setAdapter(streamAdapter);
         mainLayout.addView(streamSpinner);
-        
-        // 编码格式选择（单选）
+
+        // 编码格式
         TextView encodingLabel = new TextView(this);
         encodingLabel.setText("编码格式:");
         encodingLabel.setTextSize(14);
         encodingLabel.setPadding(0, 16, 0, 8);
         mainLayout.addView(encodingLabel);
-        
+
         RadioGroup encodingGroup = new RadioGroup(this);
         encodingGroup.setOrientation(android.widget.LinearLayout.HORIZONTAL);
         int h264Id = View.generateViewId();
         int h265Id = View.generateViewId();
-        
+
         RadioButton h264Btn = new RadioButton(this);
         h264Btn.setText("H264");
         h264Btn.setId(h264Id);
         h264Btn.setChecked(true);
-        
+
         RadioButton h265Btn = new RadioButton(this);
         h265Btn.setText("H265");
         h265Btn.setId(h265Id);
-        
+
         encodingGroup.addView(h264Btn);
         encodingGroup.addView(h265Btn);
         mainLayout.addView(encodingGroup);
-        
-        // 分辨率选择
+
+        // 分辨率
         TextView resolutionLabel = new TextView(this);
         resolutionLabel.setText("分辨率:");
         resolutionLabel.setTextSize(14);
         resolutionLabel.setPadding(0, 16, 0, 8);
         mainLayout.addView(resolutionLabel);
-        
+
         Spinner resolutionSpinner = new Spinner(this);
         mainLayout.addView(resolutionSpinner);
-        
-        // 当前配置显示
+
+        // 当前配置
         TextView currentConfigText = new TextView(this);
         currentConfigText.setTextSize(12);
         currentConfigText.setTextColor(getColor(android.R.color.darker_gray));
         currentConfigText.setPadding(0, 16, 0, 0);
         mainLayout.addView(currentConfigText);
-        
-        // 保存控件引用用于后续更新
-        final android.widget.Spinner[] resSpinnerRef = new android.widget.Spinner[1];
-        resSpinnerRef[0] = resolutionSpinner;
-        final android.widget.Spinner[] streamSpinnerRef = new android.widget.Spinner[1];
-        streamSpinnerRef[0] = streamSpinner;
-        final RadioGroup[] encodingGroupRef = new RadioGroup[1];
-        encodingGroupRef[0] = encodingGroup;
-        final TextView[] currentConfigRef = new TextView[1];
-        currentConfigRef[0] = currentConfigText;
-        final int[] h264IdRef = new int[1];
-        h264IdRef[0] = h264Id;
-        final int[] h265IdRef = new int[1];
-        h265IdRef[0] = h265Id;
-        
-        // 编码格式切换监听
-        encodingGroup.setOnCheckedChangeListener((group, checkedId) -> {
+
+        final String[] lastKey = {""};
+        final boolean[] syncingEncoding = {true};
+
+        final Runnable refresh = () -> {
             try {
-                // 获取当前编码格式
-                String encoding = "未知";
-                if (checkedId == h264Id) {
-                    encoding = "H264";
-                } else if (checkedId == h265Id) {
-                    encoding = "H265";
+                boolean sub = hasSub && (!hasMain || streamSpinner.getSelectedItemPosition() == 1);
+                java.util.List<ProfileInfo> group = sub ? subProfiles : mainProfiles;
+                if (group.isEmpty()) return;
+                ProfileInfo profile = group.get(0);
+
+                EncoderOptions options = optionsMap.get(profile.encoderToken());
+                if (options == null) {
+                    options = new EncoderOptions();
+                    options.supportsH264 = true;
                 }
-                
-                // 获取当前分辨率
-                String resolution = "未知";
-                int resPos = resolutionSpinner.getSelectedItemPosition();
-                if (resPos >= 0 && resPos < resolutionSpinner.getCount()) {
-                    resolution = (String) resolutionSpinner.getItemAtPosition(resPos);
+
+                boolean h264Ok = options.supportsH264 || !options.supportsH265;
+                boolean h265Ok = options.supportsH265;
+                h264Btn.setEnabled(h264Ok);
+                h265Btn.setEnabled(h265Ok);
+
+                // 切换码流时，把编码选到该码流当前使用的编码
+                if (syncingEncoding[0]) {
+                    syncingEncoding[0] = false;
+                    String want = "H265".equalsIgnoreCase(profile.encoding) && h265Ok ? "H265" : "H264";
+                    if (!h264Ok && h265Ok) want = "H265";
+                    if ("H264".equals(want) != h264Btn.isChecked()) {
+                        if ("H264".equals(want)) h264Btn.setChecked(true);
+                        else h265Btn.setChecked(true);
+                        return;
+                    }
                 }
-                
-                // 获取当前码流
-                int streamPos = streamSpinner.getSelectedItemPosition();
-                java.util.List<ProfileInfo> selectedProfiles = (streamPos == 0) ? mainProfiles : subProfiles;
-                String token = "未知";
-                if (!selectedProfiles.isEmpty()) {
-                    token = selectedProfiles.get(0).token;
-                }
-                
-                // 更新文本
-                currentConfigText.setText("当前: Token=" + token + 
-                                        ", 分辨率=" + resolution +
-                                        ", 编码=" + encoding);
-            } catch (Exception e) {
-                // 忽略
-            }
-        });
-        
-        // 更新分辨率选项
-        updateResolutionOptions(device, mainProfiles, subProfiles, streamSpinner, 
-                               resolutionSpinner, currentConfigText, resSpinnerRef, encodingGroup, h264Id, h265Id);
-        
-        // 设置应用配置按钮
-        if (alertDialogRef[0] != null) {
-            alertDialogRef[0].setOnShowListener(dialog -> {
-                androidx.appcompat.app.AlertDialog alertDialog = (androidx.appcompat.app.AlertDialog) alertDialogRef[0];
-                alertDialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
-                        .setOnClickListener(v -> {
-                            try {
-                                int streamPos = streamSpinner.getSelectedItemPosition();
-                                java.util.List<ProfileInfo> selectedProfiles = (streamPos == 0) ? mainProfiles : subProfiles;
-                                
-                                if (selectedProfiles.isEmpty()) {
-                                    Toast.makeText(this, "未找到对应的码流", Toast.LENGTH_SHORT).show();
-                                    return;
-                                }
-                                
-                                ProfileInfo selectedProfile = selectedProfiles.get(0);
-                                
-                                // 获取编码格式
-                                String encoding = "H264";
-                                int encodingCheckedId = encodingGroup.getCheckedRadioButtonId();
-                                if (encodingCheckedId != -1) {
-                                    RadioButton rb = mainLayout.findViewById(encodingCheckedId);
-                                    if (rb != null) {
-                                        encoding = rb.getText().toString().toUpperCase();
-                                    }
-                                }
-                                
-                                // 获取分辨率
-                                String resolution = selectedProfile.resolution;
-                                int resPos = resolutionSpinner.getSelectedItemPosition();
-                                if (resPos >= 0 && resPos < resolutionSpinner.getCount()) {
-                                    resolution = (String) resolutionSpinner.getItemAtPosition(resPos);
-                                }
-                                
-                                // 使用VideoEncoderConfiguration token（ONVIF规范要求使用配置token而非Profile token）
-                                String videoEncoderToken = selectedProfile.videoEncoderToken;
-                                if (videoEncoderToken == null || videoEncoderToken.isEmpty()) {
-                                    // 回退到Profile token（部分设备两者相同）
-                                    videoEncoderToken = selectedProfile.token;
-                                }
-                                applyVideoConfig(device, videoEncoderToken, encoding, resolution);
-                                alertDialog.dismiss();
-                            } catch (Exception e) {
-                                AppErrorLogger.logError(TAG, "应用视频配置时发生错误: " + e.getMessage(), e);
-                                Toast.makeText(this, "应用配置失败: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-                                ((androidx.appcompat.app.AlertDialog) alertDialogRef[0]).dismiss();
-                            }
-                        });
-            });
-        }
-    }
-    
-    /**
-     * 更新分辨率选项
-     */
-    private void updateResolutionOptions(OnvifDevice device,
-                                         java.util.List<ProfileInfo> mainProfiles,
-                                         java.util.List<ProfileInfo> subProfiles,
-                                         Spinner streamSpinner,
-                                         Spinner resolutionSpinner,
-                                         TextView currentConfigText,
-                                         android.widget.Spinner[] resSpinnerRef,
-                                         RadioGroup encodingGroup,
-                                         int h264Id,
-                                         int h265Id) {
-        // 创建监听器
-        android.widget.AdapterView.OnItemSelectedListener listener = new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                try {
-                    java.util.List<ProfileInfo> selectedProfiles = (position == 0) ? mainProfiles : subProfiles;
-                    
-                    java.util.Set<String> resolutions = new java.util.HashSet<>();
-                    for (ProfileInfo p : selectedProfiles) {
-                        if (!p.resolution.isEmpty()) {
-                            resolutions.add(p.resolution);
+
+                String encoding = h265Btn.isChecked() ? "H265" : "H264";
+                String key = (sub ? "sub" : "main") + "|" + encoding;
+                if (!key.equals(lastKey[0])) {
+                    lastKey[0] = key;
+                    java.util.List<String> list = options.resolutionsFor(encoding);
+                    if (list.isEmpty()) {
+                        list = new java.util.ArrayList<>();
+                        if (profile.width > 0 && profile.height > 0) {
+                            list.add(profile.width + "x" + profile.height);
+                        }
+                        for (String common : new String[]{"1920x1080", "1280x720", "640x480", "640x360"}) {
+                            if (!list.contains(common)) list.add(common);
                         }
                     }
-                    
-                    // 添加常见分辨率（包括3MP和4MP）
-                    resolutions.add("2560x1440");  // 4MP
-                    resolutions.add("2304x1296");  // 3MP
-                    resolutions.add("2048x1536");  // 3MP (4:3)
-                    resolutions.add("1920x1080");
-                    resolutions.add("1280x720");
-                    resolutions.add("640x480");
-                    resolutions.add("320x240");
-                    
-                    java.util.List<String> resList = new java.util.ArrayList<>(resolutions);
-                    java.util.Collections.sort(resList, (a, b) -> {
-                        int wA = Integer.parseInt(a.split("x")[0]);
-                        int wB = Integer.parseInt(b.split("x")[0]);
-                        return Integer.compare(wB, wA); // 降序
-                    });
-                    
                     android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(
-                            OnvifActivity.this, android.R.layout.simple_spinner_item, resList);
+                            OnvifActivity.this, android.R.layout.simple_spinner_item, list);
                     adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
                     resolutionSpinner.setAdapter(adapter);
-                    
-                    // 更新当前配置显示（包含编码和分辨率）
-                    updateCurrentConfigText(currentConfigText, streamSpinner, resolutionSpinner, 
-                                          encodingGroup, h264Id, h265Id, mainProfiles, subProfiles);
-                } catch (Exception e) {
-                    AppErrorLogger.logError(TAG, "更新分辨率选项失败: " + e.getMessage(), e);
+
+                    String currentRes = profile.width > 0 && profile.height > 0
+                            ? profile.width + "x" + profile.height : "";
+                    int index = list.indexOf(currentRes);
+                    if (index >= 0) resolutionSpinner.setSelection(index);
                 }
+
+                String currentRes = profile.width > 0 && profile.height > 0
+                        ? profile.width + "x" + profile.height : "分辨率未知";
+                currentConfigText.setText("当前: " + (profile.encoding.isEmpty() ? "编码未知" : profile.encoding)
+                        + " " + currentRes
+                        + (profile.frameRate > 0 ? " · " + profile.frameRate + "fps" : "")
+                        + (profile.bitrate > 0 ? " · " + profile.bitrate + "kbps" : "")
+                        + (profile.quality > 0 ? " · 画质" + profile.quality : "")
+                        + (profile.quality > 0 && options.qualityMax > 0
+                        ? "（范围 " + options.qualityMin + "-" + options.qualityMax + "）" : ""));
+            } catch (Exception e) {
+                AppErrorLogger.logError(TAG, "刷新视频配置选项失败: " + e.getMessage(), e);
             }
-            
-            @Override
-            public void onNothingSelected(android.widget.AdapterView<?> parent) {}
         };
-        
-        streamSpinner.setOnItemSelectedListener(listener);
-        
-        // 触发初始加载 - 手动调用一次更新
-        updateCurrentConfigText(currentConfigText, streamSpinner, resolutionSpinner, 
-                              encodingGroup, h264Id, h265Id, mainProfiles, subProfiles);
-        
-        // 添加分辨率选择监听，更新文本
-        resolutionSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+
+        streamSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                try {
-                    updateCurrentConfigText(currentConfigText, streamSpinner, resolutionSpinner, 
-                                          encodingGroup, h264Id, h265Id, mainProfiles, subProfiles);
-                } catch (Exception e) {
-                    // 忽略
-                }
+                syncingEncoding[0] = true;
+                refresh.run();
             }
-            
+
             @Override
-            public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+            public void onNothingSelected(android.widget.AdapterView<?> parent) {
+            }
         });
-    }
-    
-    /**
-     * 更新当前配置文本
-     */
-    private void updateCurrentConfigText(TextView currentConfigText,
-                                        Spinner streamSpinner,
-                                        Spinner resolutionSpinner,
-                                        RadioGroup encodingGroup,
-                                        int h264Id,
-                                        int h265Id,
-                                        java.util.List<ProfileInfo> mainProfiles,
-                                        java.util.List<ProfileInfo> subProfiles) {
-        try {
-            // 获取当前编码格式
-            String encoding = "未知";
-            int checkedId = encodingGroup.getCheckedRadioButtonId();
-            if (checkedId == h264Id) {
-                encoding = "H264";
-            } else if (checkedId == h265Id) {
-                encoding = "H265";
+
+        encodingGroup.setOnCheckedChangeListener((group, checkedId) -> refresh.run());
+        refresh.run();
+
+        // 应用配置按钮。
+        // 注意：对话框在 fetchVideoConfigOptions 之前就已经 show()，此时 setOnShowListener 不会再回调，
+        // 必须直接给已显示的按钮挂点击事件（否则按钮是空实现，点了没反应）。
+        if (alertDialogRef[0] != null) {
+            final androidx.appcompat.app.AlertDialog alertDialog = alertDialogRef[0];
+            View.OnClickListener applyListener = v -> {
+                try {
+                    boolean sub = hasSub && (!hasMain
+                            || streamSpinner.getSelectedItemPosition() == 1);
+                    java.util.List<ProfileInfo> group = sub ? subProfiles : mainProfiles;
+                    if (group.isEmpty()) {
+                        Toast.makeText(this, "未找到对应的码流", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    ProfileInfo profile = group.get(0);
+                    String encoding = h265Btn.isChecked() ? "H265" : "H264";
+                    String resolution = profile.width > 0 && profile.height > 0
+                            ? profile.width + "x" + profile.height : "";
+                    if (resolutionSpinner.getSelectedItemPosition() >= 0
+                            && resolutionSpinner.getSelectedItem() != null) {
+                        resolution = (String) resolutionSpinner.getSelectedItem();
+                    }
+                    alertDialog.dismiss();
+                    applyVideoConfig(device, profile, encoding, resolution);
+                } catch (Exception e) {
+                    AppErrorLogger.logError(TAG, "应用视频配置时发生错误: " + e.getMessage(), e);
+                    Toast.makeText(this, "应用配置失败: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                }
+            };
+
+            android.widget.Button positiveButton =
+                    alertDialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE);
+            if (positiveButton != null) {
+                positiveButton.setOnClickListener(applyListener);
+            } else {
+                alertDialog.setOnShowListener(d -> {
+                    android.widget.Button button =
+                            alertDialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE);
+                    if (button != null) button.setOnClickListener(applyListener);
+                });
             }
-            
-            // 获取当前分辨率
-            String resolution = "未知";
-            int resPos = resolutionSpinner.getSelectedItemPosition();
-            if (resPos >= 0 && resPos < resolutionSpinner.getCount()) {
-                resolution = (String) resolutionSpinner.getItemAtPosition(resPos);
-            }
-            
-            // 获取当前码流
-            int streamPos = streamSpinner.getSelectedItemPosition();
-            java.util.List<ProfileInfo> selectedProfiles = (streamPos == 0) ? mainProfiles : subProfiles;
-            String token = "未知";
-            if (!selectedProfiles.isEmpty()) {
-                token = selectedProfiles.get(0).token;
-            }
-            
-            // 更新文本
-            currentConfigText.setText("当前: Token=" + token + 
-                                    ", 分辨率=" + resolution +
-                                    ", 编码=" + encoding);
-        } catch (Exception e) {
-            // 忽略
         }
     }
-    
+
     /**
-     * 应用视频配置到设备（ONVIF标准协议）
-     *
-     * @param device 设备对象
-     * @param configToken VideoEncoderConfiguration Token（不是Profile token）
-     * @param encoding 编码格式（H264/H265）
-     * @param resolution 分辨率（如1920x1080）
+     * 应用视频配置：提交完整配置，并在设备返回成功后回读核对是否真的生效。
      */
-    private void applyVideoConfig(OnvifDevice device, String configToken, String encoding, String resolution) {
-        AppErrorLogger.logDebug(TAG, "应用视频配置 - 配置Token: " + configToken +
-                               ", 编码: " + encoding + ", 分辨率: " + resolution);
+    private void applyVideoConfig(OnvifDevice device, ProfileInfo profile,
+                                  String encoding, String resolution) {
+        final String encoderToken = profile.encoderToken();
+        if (encoderToken.isEmpty()) {
+            Toast.makeText(this, "缺少视频编码配置 Token，无法修改", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        int width = profile.width, height = profile.height;
+        if (resolution != null && resolution.contains("x")) {
+            String[] parts = resolution.split("x");
+            try {
+                width = Integer.parseInt(parts[0].trim());
+                height = Integer.parseInt(parts[1].trim());
+            } catch (Exception ignored) {
+            }
+        }
+        final int finalWidth = width;
+        final int finalHeight = height;
+
+        AppErrorLogger.logDebug(TAG, "应用视频配置 - Token: " + encoderToken
+                + ", 编码: " + encoding + ", 分辨率: " + finalWidth + "x" + finalHeight);
 
         new com.networktool.app.util.ThemedAlertDialogBuilder(this)
                 .setTitle("应用配置")
-                .setMessage("确定要应用以下配置吗？\n\n" +
-                        "配置Token: " + configToken + "\n" +
+                .setMessage("确定要修改视频编码配置吗？\n\n" +
+                        "配置Token: " + encoderToken + "\n" +
                         "编码: " + encoding + "\n" +
-                        "分辨率: " + resolution)
+                        "分辨率: " + finalWidth + "x" + finalHeight + "\n" +
+                        "帧率/码率/画质: 保持设备当前值\n\n" +
+                        "修改后画面会短暂中断。")
                 .setPositiveButton("确定", (dialog, which) -> {
-                    AppErrorLogger.logDebug(TAG, "用户确认应用视频配置");
                     scanStatusText.setText("正在应用视频配置...");
 
                     executorService.execute(() -> {
                         try {
-                            AppErrorLogger.logDebug(TAG, "开始调用OnvifUtil.setVideoEncoderConfiguration");
-
-                            // 注意：视频配置必须发送到 media_service，不是 device_service！
-                            // 解析分辨率
-                            int width = 1920, height = 1080;
-                            if (resolution != null && resolution.contains("x")) {
-                                String[] parts = resolution.split("x");
-                                try {
-                                    width = Integer.parseInt(parts[0].trim());
-                                    height = Integer.parseInt(parts[1].trim());
-                                } catch (Exception ignored) {}
+                            // 以设备上的最新完整配置为基础，只改编码和分辨率
+                            OnvifUtil.VideoEncoderConfig cfg = null;
+                            try {
+                                String all = OnvifUtil.getVideoEncoderConfiguration(
+                                        device.getServiceUrl(), device.getUsername(), device.getPassword());
+                                for (OnvifUtil.VideoEncoderConfig c
+                                        : OnvifUtil.parseVideoEncoderConfigurations(all)) {
+                                    if (encoderToken.equals(c.token)) {
+                                        cfg = c;
+                                        break;
+                                    }
+                                }
+                            } catch (Exception ignored) {
                             }
-                            
-                            // 调用正确的9参数重载方法
+                            if (cfg == null) {
+                                cfg = new OnvifUtil.VideoEncoderConfig();
+                                cfg.token = encoderToken;
+                                cfg.name = profile.name;
+                                cfg.encoding = profile.encoding;
+                                cfg.width = profile.width;
+                                cfg.height = profile.height;
+                                cfg.quality = profile.quality > 0 ? profile.quality : 50;
+                                cfg.frameRateLimit = profile.frameRate > 0 ? profile.frameRate : 25;
+                                cfg.encodingInterval = profile.encodingInterval > 0 ? profile.encodingInterval : 1;
+                                cfg.bitrateLimit = profile.bitrate > 0 ? profile.bitrate : 2000;
+                                cfg.govLength = profile.govLength > 0 ? profile.govLength : 40;
+                                cfg.h264Profile = profile.h264Profile;
+                                cfg.multicastAddress = profile.multicastAddress;
+                                cfg.multicastPort = profile.multicastPort;
+                                cfg.multicastTtl = profile.multicastTtl;
+                                cfg.multicastAutoStart = profile.multicastAutoStart;
+                                cfg.sessionTimeout = profile.sessionTimeout;
+                            }
+
+                            final String beforeEncoding = cfg.encoding;
+                            final int beforeWidth = cfg.width;
+                            final int beforeHeight = cfg.height;
+
+                            cfg.encoding = encoding;
+                            cfg.width = finalWidth;
+                            cfg.height = finalHeight;
+
                             String response = OnvifUtil.setVideoEncoderConfiguration(
                                     device.getMediaServiceUrl(),
-                                    device.getUsername(),
-                                    device.getPassword(),
-                                    configToken,  // 配置Token
-                                    width,        // 宽度
-                                    height,       // 高度
-                                    4096,         // 码率
-                                    25,           // 帧率
-                                    encoding);    // 编码格式
+                                    device.getUsername(), device.getPassword(), cfg);
 
-                            AppErrorLogger.logDebug(TAG, "OnvifUtil.setVideoEncoderConfiguration返回: " +
-                                   (response == null ? "null" : "长度=" + response.length()));
-
-                            if (response != null && !response.isEmpty()) {
-                                // 检查是否包含 SOAP Fault 错误
-                                String error = OnvifUtil.parseSoapFault(response);
-                                if (error != null && !error.isEmpty()) {
-                                    AppErrorLogger.logWarning(TAG, "视频配置应用失败，设备返回错误: " + error);
-                                    mainHandler.post(() -> {
-                                        scanStatusText.setText("应用视频配置失败");
-                                        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
-                                                .setTitle("配置失败")
-                                                .setMessage("设备返回错误:\n\n" + error + "\n\n可能原因:\n1. 设备不支持修改此配置\n2. 用户名密码权限不足\n3. 配置Token不正确")
-                                                .setPositiveButton("确定", null)
-                                                .show();
-                                    });
-                                } else {
-                                    AppErrorLogger.logDebug(TAG, "视频配置应用成功");
-                                    mainHandler.post(() -> {
-                                        scanStatusText.setText("视频配置应用成功");
-                                        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
-                                                .setTitle("配置结果")
-                                                .setMessage("编码: " + encoding + "\n分辨率: " + resolution +
-                                                           "\n配置Token: " + configToken + "\n\n配置已成功应用，可能需要几秒生效。")
-                                                .setPositiveButton("确定", null)
-                                                .show();
-                                    });
-                                }
-                            } else {
-                                AppErrorLogger.logWarning(TAG, "视频配置应用失败，响应为空");
+                            if (response == null || response.isEmpty()) {
+                                final String reason = reasonSuffix("设备未返回结果，可能不支持修改");
                                 mainHandler.post(() -> {
-                                    scanStatusText.setText("应用配置失败（响应为空）");
-                                    Toast.makeText(this, "应用配置失败，设备可能不支持此操作", Toast.LENGTH_LONG).show();
+                                    scanStatusText.setText("应用视频配置失败");
+                                    new com.networktool.app.util.ThemedAlertDialogBuilder(this)
+                                            .setTitle("配置失败")
+                                            .setMessage("设备没有接受这次修改：\n\n" + reason)
+                                            .setPositiveButton("确定", null)
+                                            .show();
                                 });
+                                return;
                             }
+
+                            String fault = OnvifUtil.parseSoapFault(response);
+                            if (fault != null && !fault.isEmpty()) {
+                                mainHandler.post(() -> {
+                                    scanStatusText.setText("应用视频配置失败");
+                                    new com.networktool.app.util.ThemedAlertDialogBuilder(this)
+                                            .setTitle("配置失败")
+                                            .setMessage("设备返回错误:\n\n" + fault
+                                                    + "\n\n可能原因:\n1. 设备不支持该分辨率/编码\n"
+                                                    + "2. 用户名密码权限不足\n3. 配置Token不正确")
+                                            .setPositiveButton("确定", null)
+                                            .show();
+                                });
+                                return;
+                            }
+
+                            // 回读核对：设备返回成功不代表真的生效
+                            boolean changed = !encoding.equalsIgnoreCase(beforeEncoding)
+                                    || finalWidth != beforeWidth || finalHeight != beforeHeight;
+                            boolean applied = false;
+                            boolean verified = false;
+                            try {
+                                String verifyResponse = OnvifUtil.getVideoEncoderConfiguration(
+                                        device.getServiceUrl(), device.getUsername(), device.getPassword());
+                                for (OnvifUtil.VideoEncoderConfig c
+                                        : OnvifUtil.parseVideoEncoderConfigurations(verifyResponse)) {
+                                    if (!encoderToken.equals(c.token)) continue;
+                                    verified = true;
+                                    applied = c.width == finalWidth && c.height == finalHeight
+                                            && encoding.equalsIgnoreCase(c.encoding);
+                                    break;
+                                }
+                            } catch (Exception ignored) {
+                            }
+
+                            final boolean finalApplied = applied;
+                            final boolean finalVerified = verified;
+                            final boolean finalChanged = changed;
+                            mainHandler.post(() -> {
+                                if (finalChanged && finalVerified && !finalApplied) {
+                                    scanStatusText.setText("配置未生效");
+                                    new com.networktool.app.util.ThemedAlertDialogBuilder(this)
+                                            .setTitle("配置未生效")
+                                            .setMessage("设备返回了成功响应，但回读配置仍是原来的值。\n\n"
+                                                    + "说明这台设备不支持通过 ONVIF 修改视频编码参数"
+                                                    + "（常见于部分老固件），需要到摄像头自己的后台修改。")
+                                            .setPositiveButton("确定", null)
+                                            .show();
+                                } else {
+                                    scanStatusText.setText("视频配置应用成功");
+                                    new com.networktool.app.util.ThemedAlertDialogBuilder(this)
+                                            .setTitle("配置结果")
+                                            .setMessage("编码: " + encoding + "\n分辨率: "
+                                                    + finalWidth + "x" + finalHeight
+                                                    + "\n配置Token: " + encoderToken
+                                                    + "\n\n配置已生效，可能需要几秒刷新画面。")
+                                            .setPositiveButton("确定", null)
+                                            .show();
+                                }
+                            });
+
                         } catch (Exception e) {
                             AppErrorLogger.logError(TAG, "应用视频配置异常: " + e.getMessage(), e);
                             mainHandler.post(() -> {
@@ -2257,6 +2265,123 @@ public class OnvifActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** 解析 Profiles 响应 */
+    private java.util.List<ProfileInfo> parseProfiles(String response) {
+        java.util.List<ProfileInfo> profiles = new java.util.ArrayList<>();
+        try {
+            javax.xml.parsers.DocumentBuilderFactory factory =
+                    javax.xml.parsers.DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(true);
+            factory.setValidating(false);
+            javax.xml.parsers.DocumentBuilder builder = factory.newDocumentBuilder();
+            org.w3c.dom.Document doc = builder.parse(
+                    new org.xml.sax.InputSource(new java.io.StringReader(response)));
+
+            org.w3c.dom.NodeList profileNodes = doc.getElementsByTagNameNS("*", "Profiles");
+            if (profileNodes.getLength() == 0) {
+                profileNodes = doc.getElementsByTagName("trt:Profiles");
+            }
+            if (profileNodes.getLength() == 0) {
+                profileNodes = doc.getElementsByTagName("tt:Profiles");
+            }
+            if (profileNodes.getLength() == 0) {
+                profileNodes = doc.getElementsByTagName("Profiles");
+            }
+
+            for (int i = 0; i < profileNodes.getLength(); i++) {
+                try {
+                    org.w3c.dom.Element profile = (org.w3c.dom.Element) profileNodes.item(i);
+                    ProfileInfo info = new ProfileInfo();
+                    info.token = profile.getAttribute("token");
+                    info.name = profile.getAttribute("Name");
+                    if (info.name.isEmpty()) info.name = xmlText(profile, "Name");
+
+                    org.w3c.dom.NodeList vecList =
+                            profile.getElementsByTagNameNS("*", "VideoEncoderConfiguration");
+                    if (vecList.getLength() == 0) {
+                        vecList = profile.getElementsByTagName("tt:VideoEncoderConfiguration");
+                    }
+                    if (vecList.getLength() == 0) {
+                        vecList = profile.getElementsByTagName("VideoEncoderConfiguration");
+                    }
+
+                    if (vecList.getLength() > 0) {
+                        org.w3c.dom.Element vec = (org.w3c.dom.Element) vecList.item(0);
+                        info.videoEncoderToken = vec.getAttribute("token");
+                        info.encoding = xmlText(vec, "Encoding");
+
+                        // 非标准编码字段（部分厂商使用自定义标签）
+                        if (info.encoding.isEmpty() || info.encoding.equalsIgnoreCase("H264")) {
+                            String codecType = xmlText(vec, "VideoCodecType");
+                            if (codecType.contains("265") || codecType.contains("HEVC")) {
+                                info.encoding = codecType.contains("+") ? "H265+" : "H265";
+                            } else if (codecType.contains("264")) {
+                                info.encoding = "H264";
+                            }
+                        }
+                        if (info.encoding.equalsIgnoreCase("HEVC")) info.encoding = "H265";
+                        if (info.encoding.isEmpty() || info.encoding.equalsIgnoreCase("H264")) {
+                            String n = info.name.toLowerCase();
+                            String t = info.token.toLowerCase();
+                            if (n.contains("h265") || t.contains("h265")) info.encoding = "H265";
+                        }
+
+                        info.width = xmlInt(vec, "Width", 0);
+                        info.height = xmlInt(vec, "Height", 0);
+                        if (info.width > 0 && info.height > 0) {
+                            info.resolution = info.width + "x" + info.height;
+                        }
+                        info.quality = xmlInt(vec, "Quality", 0);
+                        info.frameRate = xmlInt(vec, "FrameRateLimit", 0);
+                        info.encodingInterval = xmlInt(vec, "EncodingInterval", 1);
+                        info.bitrate = xmlInt(vec, "BitrateLimit", 0);
+                        info.govLength = xmlInt(vec, "GovLength", 0);
+                        info.h264Profile = xmlText(vec, "H264Profile");
+                        info.sessionTimeout = xmlText(vec, "SessionTimeout");
+                        info.multicastAddress = xmlText(vec, "IPv4Address");
+                        info.multicastPort = xmlInt(vec, "Port", 0);
+                        info.multicastTtl = xmlInt(vec, "TTL", 0);
+                        info.multicastAutoStart = "true".equalsIgnoreCase(xmlText(vec, "AutoStart"));
+                    }
+
+                    AppErrorLogger.logDebug(TAG, "解析到Profile: token=" + info.token
+                            + ", name=" + info.name + ", encoder=" + info.videoEncoderToken
+                            + ", encoding=" + info.encoding + ", resolution=" + info.resolution);
+                    profiles.add(info);
+                } catch (Exception e) {
+                    AppErrorLogger.logWarning(TAG, "解析单个Profile节点失败: " + e.getMessage());
+                }
+            }
+        } catch (Exception e) {
+            AppErrorLogger.logError(TAG, "解析Profiles失败: " + e.getMessage(), e);
+        }
+        return profiles;
+    }
+
+    /** 取第一个指定本地名的子元素文本（忽略命名空间前缀） */
+    private String xmlText(org.w3c.dom.Node parent, String localName) {
+        if (!(parent instanceof org.w3c.dom.Element)) return "";
+        org.w3c.dom.NodeList list = ((org.w3c.dom.Element) parent).getElementsByTagNameNS("*", localName);
+        if (list.getLength() == 0) return "";
+        String text = list.item(0).getTextContent();
+        return text == null ? "" : text.trim();
+    }
+
+    private int xmlInt(org.w3c.dom.Node parent, String localName, int def) {
+        String text = xmlText(parent, localName);
+        if (text.isEmpty()) return def;
+        try {
+            return (int) Double.parseDouble(text);
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    private org.w3c.dom.Element findElement(org.w3c.dom.Node parent, String localName) {
+        if (!(parent instanceof org.w3c.dom.Element)) return null;
+        org.w3c.dom.NodeList list = ((org.w3c.dom.Element) parent).getElementsByTagNameNS("*", localName);
+        return list.getLength() == 0 ? null : (org.w3c.dom.Element) list.item(0);
+    }
 
     /**
      * 显示重启摄像头对话框
