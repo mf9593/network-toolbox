@@ -1265,12 +1265,29 @@ public class LanScanManager {
      * 使用 DatagramSocket 广播方式，兼容 WiFi 和有线网络
      */
     private void searchOnvifDevices() {
+        // 与 ONVIF 工具一致：有线 / WiFi 分别绑定网络探测，避免插网线后探测包走错网卡
+        java.util.List<LanNetworkHelper.LanNetwork> lans = LanNetworkHelper.getLanNetworks(context);
+        if (lans.isEmpty()) {
+            probeOnvifOnNetwork(null);
+            return;
+        }
+        for (LanNetworkHelper.LanNetwork lan : lans) {
+            probeOnvifOnNetwork(lan);
+        }
+    }
+
+    /** 在单个网络（或 null = 默认网络）上发送 ONVIF Probe 并接收响应 */
+    private void probeOnvifOnNetwork(LanNetworkHelper.LanNetwork lan) {
         DatagramSocket socket = null;
         try {
             socket = new DatagramSocket();
             socket.setReuseAddress(true);
             socket.setBroadcast(true);
             socket.setSoTimeout(1500);
+            if (lan != null) {
+                LanNetworkHelper.bindSocket(lan, socket);
+                LanNetworkHelper.bindLocal(lan, socket, 0);
+            }
 
             // 天视通专用 Probe（空类型）
             String probeSkysight =
@@ -1383,12 +1400,29 @@ public class LanScanManager {
      * 发送WS-Discovery Probe到 ff02::c:3702
      */
     private void searchOnvifDevicesV6() {
+        // IPv6 同样按网络绑定；无 LAN 网络时退回默认网络
+        java.util.List<LanNetworkHelper.LanNetwork> lans = LanNetworkHelper.getLanNetworks(context);
+        if (lans.isEmpty()) {
+            probeOnvifV6OnNetwork(null);
+            return;
+        }
+        for (LanNetworkHelper.LanNetwork lan : lans) {
+            probeOnvifV6OnNetwork(lan);
+        }
+    }
+
+    /** 在单个网络（或 null = 默认网络）上发送 IPv6 WS-Discovery Probe 并接收响应 */
+    private void probeOnvifV6OnNetwork(LanNetworkHelper.LanNetwork lan) {
         MulticastSocket socket = null;
         try {
             socket = new MulticastSocket();
             socket.setReuseAddress(true);
             socket.setTimeToLive(2);
             socket.setSoTimeout(1500);
+            if (lan != null) {
+                LanNetworkHelper.bindSocket(lan, socket);
+                LanNetworkHelper.setMulticastInterface(socket, lan);
+            }
 
             InetAddress group = InetAddress.getByName("ff02::c");
             socket.joinGroup(group);
@@ -1487,11 +1521,28 @@ public class LanScanManager {
      * SADP 设备搜索
      */
     private void searchSadpDevices() {
+        // 与 SADP 工具一致：按网络绑定探测，并补发定向广播（有线设备可能只回广播）
+        java.util.List<LanNetworkHelper.LanNetwork> lans = LanNetworkHelper.getLanNetworks(context);
+        if (lans.isEmpty()) {
+            probeSadpOnNetwork(null);
+            return;
+        }
+        for (LanNetworkHelper.LanNetwork lan : lans) {
+            probeSadpOnNetwork(lan);
+        }
+    }
+
+    /** 在单个网络（或 null = 默认网络）上发送 SADP Probe 并接收响应 */
+    private void probeSadpOnNetwork(LanNetworkHelper.LanNetwork lan) {
         DatagramSocket socket = null;
         try {
             socket = new DatagramSocket();
             socket.setBroadcast(true);
             socket.setSoTimeout(1500);
+            if (lan != null) {
+                LanNetworkHelper.bindSocket(lan, socket);
+                LanNetworkHelper.bindLocal(lan, socket, 0);
+            }
 
             String message =
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
@@ -1504,6 +1555,16 @@ public class LanScanManager {
             InetAddress group = InetAddress.getByName("239.255.255.250");
             DatagramPacket packet = new DatagramPacket(buffer, buffer.length, group, 37020);
             socket.send(packet);
+
+            // 有线网络里有些设备只回广播、不回多播：补发一次定向广播
+            if (lan != null && lan.ipv4 != null) {
+                InetAddress broadcast = LanNetworkHelper.broadcastAddress(lan.ipv4, lan.prefixLength);
+                if (broadcast != null) {
+                    DatagramPacket bPacket = new DatagramPacket(
+                            buffer, buffer.length, broadcast, 37020);
+                    socket.send(bPacket);
+                }
+            }
 
             byte[] receiveBuffer = new byte[4096];
             long startTime = System.currentTimeMillis();
