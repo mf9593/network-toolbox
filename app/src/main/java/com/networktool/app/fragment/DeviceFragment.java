@@ -1127,8 +1127,9 @@ public class DeviceFragment extends Fragment {
         String deviceTitle = device.getTitle();
         title.setText(deviceTitle == null || deviceTitle.isEmpty() ? "未知设备" : deviceTitle);
         ip.setText(device.getIp() == null ? "--" : device.getIp());
-        String deviceMac = device.getMacAddress();
-        mac.setText(deviceMac == null || deviceMac.isEmpty()
+        // 规范化 MAC（空/未知/--/全 0/格式不对都算没有 MAC）
+        final String deviceMac = MacActivity.normalizeMac(device.getMacAddress());
+        mac.setText(deviceMac == null
                 ? "MAC: 未获取（可尝试重新扫描）" : "MAC: " + deviceMac);
         String desc = device.getDescription();
         String webHost = device.getWebHost();
@@ -1245,19 +1246,28 @@ public class DeviceFragment extends Fragment {
         });
         copyIp.setOnClickListener(v -> copyText(device.getIp(), "IP 地址"));
         View.OnClickListener macQueryListener = v -> {
-            if (device.getMacAddress() == null || device.getMacAddress().isEmpty()) {
-                showToast("未获取到该设备的 MAC 地址");
+            if (deviceMac == null) {
+                // 没有可用的 MAC：明确弹窗提示，并给一个重新扫描的入口
+                new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
+                        .setTitle("未获取到 MAC 地址")
+                        .setMessage("这台设备没有获取到有效的 MAC 地址，暂时无法查询厂商。\n可以重新扫描一次再试。")
+                        .setPositiveButton("重新扫描", (d, w) -> {
+                            dialog.dismiss();
+                            restartScan();
+                        })
+                        .setNegativeButton("知道了", null)
+                        .show();
                 return;
             }
             try {
                 Intent intent = new Intent(requireContext(), MacActivity.class);
-                intent.putExtra("mac", device.getMacAddress());
+                intent.putExtra("mac", deviceMac);
                 intent.putExtra("auto_query", true);
                 startActivity(intent);
+                dialog.dismiss();
             } catch (Exception e) {
                 showToast("无法打开 MAC 查询");
             }
-            dialog.dismiss();
         };
         macQuery.setOnClickListener(macQueryListener);
         mac.setOnClickListener(macQueryListener);

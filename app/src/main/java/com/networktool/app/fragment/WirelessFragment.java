@@ -1335,13 +1335,14 @@ public class WirelessFragment extends Fragment implements WifiConnector.Callback
      * 从 WiFi BSSID / 设备 MAC 跳转到厂商查询，并自动开始查询。
      */
     private void openMacQuery(String mac) {
-        if (mac == null || mac.trim().isEmpty() || "--".equals(mac.trim())) {
+        String normalized = MacActivity.normalizeMac(mac);
+        if (normalized == null) {
             showToast("当前网络没有可用的 MAC 地址");
             return;
         }
         try {
             Intent intent = new Intent(requireContext(), MacActivity.class);
-            intent.putExtra("mac", mac.trim());
+            intent.putExtra("mac", normalized);
             intent.putExtra("auto_query", true);
             startActivity(intent);
         } catch (Exception e) {

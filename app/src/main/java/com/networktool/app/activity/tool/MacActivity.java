@@ -71,12 +71,34 @@ public class MacActivity extends AppCompatActivity {
         if (presetMac == null || presetMac.trim().isEmpty()) {
             presetMac = getIntent().getStringExtra("bssid");
         }
-        if (presetMac != null && !presetMac.trim().isEmpty()) {
-            macEditText.setText(presetMac.trim());
+        String normalizedPreset = normalizeMac(presetMac);
+        if (normalizedPreset != null) {
+            macEditText.setText(normalizedPreset);
             if (getIntent().getBooleanExtra("auto_query", true)) {
                 macEditText.post(this::queryMac);
             }
+        } else if (presetMac != null && !presetMac.trim().isEmpty()) {
+            // 传入了不可用的 MAC（"--" / 全 0 / 格式不对）：提示而不是带着错误值去查询
+            Toast.makeText(this, "未获取到有效的 MAC 地址", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    /**
+     * 规范化 MAC 地址：去掉分隔符后必须是 12 位十六进制，统一成 AA:BB:CC:DD:EE:FF。
+     * 空值、「未知」、「--」、全 0 MAC 或格式不合法时返回 null（表示没有可用的 MAC）。
+     */
+    public static String normalizeMac(String raw) {
+        if (raw == null) return null;
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || "未知".equals(trimmed) || "--".equals(trimmed)) return null;
+        String hex = trimmed.replaceAll("[^0-9a-fA-F]", "");
+        if (hex.length() != 12 || "000000000000".equals(hex)) return null;
+        StringBuilder sb = new StringBuilder(17);
+        for (int i = 0; i < 12; i += 2) {
+            if (i > 0) sb.append(':');
+            sb.append(hex, i, i + 2);
+        }
+        return sb.toString().toUpperCase(java.util.Locale.US);
     }
 
     private void initViews() {
@@ -139,18 +161,20 @@ public class MacActivity extends AppCompatActivity {
     }
 
     private void queryMac() {
-        String mac = macEditText.getText().toString().trim();
-        if (TextUtils.isEmpty(mac)) {
+        String input = macEditText.getText().toString().trim();
+        if (TextUtils.isEmpty(input)) {
             Toast.makeText(this, "请输入MAC地址", Toast.LENGTH_SHORT).show();
             return;
         }
 
-        // Clean MAC address
-        mac = mac.replace(":", "").replace("-", "").replace(".", "");
-        if (mac.length() != 12) {
-            Toast.makeText(this, "MAC地址格式错误", Toast.LENGTH_SHORT).show();
+        // 规范成 AA:BB:CC:DD:EE:FF，再取 12 位十六进制作为 API 参数
+        String normalized = normalizeMac(input);
+        if (normalized == null) {
+            Toast.makeText(this, "MAC地址格式错误（示例：00:1A:2B:3C:4D:5E）",
+                    Toast.LENGTH_SHORT).show();
             return;
         }
+        String mac = normalized.replace(":", "");
 
         Toast.makeText(this, "开始查询 " + mac, Toast.LENGTH_SHORT).show();
 
