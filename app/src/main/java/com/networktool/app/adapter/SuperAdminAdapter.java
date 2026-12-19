@@ -85,18 +85,25 @@ public class SuperAdminAdapter extends RecyclerView.Adapter<SuperAdminAdapter.Vi
         LayoutInflater inflater = LayoutInflater.from(context);
         int rowsAdded = 0;
         for (Credential credential : entry.credentials) {
+            // 账号行：灰色标签、无图标；密码行：主题色标签 + 小锁图标，一眼区分
             rowsAdded = addRow(inflater, holder.rowsContainer, "账号", credential.account,
-                    rowsAdded == 0 ? 0 : dp(context, 10), onSurfaceVariant, onSurface, accent);
+                    rowsAdded == 0 ? 0 : dp(context, 10), onSurfaceVariant, onSurface, accent, 0);
             for (String password : credential.passwords) {
                 rowsAdded = addRow(inflater, holder.rowsContainer, "密码", password,
-                        dp(context, 6), onSurfaceVariant, onSurface, accent);
+                        dp(context, 6), accent, onSurface, accent, R.drawable.ic_lock);
             }
         }
     }
 
-    /** 插入一行「label + value + 复制按钮」，返回当前行数（用于控制行间距） */
+    /**
+     * 插入一行「label + value + 复制按钮」，返回当前行数（用于控制行间距）。
+     *
+     * @param labelIconRes 标签前的小图标（如 ic_lock）；传 0 表示不显示图标
+     * @param labelColor   标签文字颜色；密码行用主题色，与账号行的灰色区分
+     */
     private int addRow(LayoutInflater inflater, LinearLayout container, String label, String value,
-                       int topMarginPx, int labelColor, int valueColor, int iconColor) {
+                       int topMarginPx, int labelColor, int valueColor, int iconColor,
+                       int labelIconRes) {
         View row = inflater.inflate(R.layout.item_super_admin_row, container, false);
         ViewGroup.LayoutParams lp = row.getLayoutParams();
         if (lp instanceof LinearLayout.LayoutParams) {
@@ -105,11 +112,21 @@ public class SuperAdminAdapter extends RecyclerView.Adapter<SuperAdminAdapter.Vi
         }
 
         TextView labelView = row.findViewById(R.id.rowLabel);
+        android.widget.ImageView labelIcon = row.findViewById(R.id.rowLabelIcon);
         TextView valueView = row.findViewById(R.id.rowValue);
         ImageButton copyBtn = row.findViewById(R.id.rowCopy);
 
         labelView.setText(label);
         labelView.setTextColor(labelColor);
+        if (labelIcon != null) {
+            if (labelIconRes != 0) {
+                labelIcon.setVisibility(View.VISIBLE);
+                labelIcon.setImageResource(labelIconRes);
+                labelIcon.setImageTintList(android.content.res.ColorStateList.valueOf(labelColor));
+            } else {
+                labelIcon.setVisibility(View.GONE);
+            }
+        }
         valueView.setText(value);
         valueView.setTextColor(valueColor);
         copyBtn.setImageTintList(android.content.res.ColorStateList.valueOf(iconColor));
