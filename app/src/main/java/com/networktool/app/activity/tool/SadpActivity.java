@@ -220,6 +220,8 @@ public class SadpActivity extends AppCompatActivity {
         // 共用布局里 ONVIF 专用的按钮，SADP 页隐藏
         View manualAdd = findViewById(R.id.addManualButton);
         if (manualAdd != null) manualAdd.setVisibility(View.GONE);
+        View subnetScan = findViewById(R.id.subnetScanButton);
+        if (subnetScan != null) subnetScan.setVisibility(View.GONE);
         View clearAll = findViewById(R.id.clearButton);
         if (clearAll != null) clearAll.setVisibility(View.GONE);
 

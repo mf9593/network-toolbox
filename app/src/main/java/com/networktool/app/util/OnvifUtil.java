@@ -601,6 +601,240 @@ public class OnvifUtil {
         return "未知设备";
     }
 
+    // ==================== 网段搜索（HTTP 探测，可跨网段） ====================
+
+    /** 网段搜索时依次尝试的常见 ONVIF HTTP 端口（标准 80，另有厂商改到 8000/8080/8899） */
+    private static final int[] SUBNET_SCAN_PORTS = {80, 8000, 8080, 8899};
+    /** 单次网段搜索最多探测的地址数，防止误输入 /8 等大网段卡死 */
+    private static final int SUBNET_MAX_HOSTS = 1024;
+
+    /** 网段探测专用客户端：短超时，避免不可达地址长时间占用线程 */
+    private static final OkHttpClient SUBNET_PROBE_CLIENT = new OkHttpClient.Builder()
+            .connectTimeout(400, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .readTimeout(1200, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .writeTimeout(800, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .callTimeout(2200, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .build();
+
+    /**
+     * 解析用户输入的网段为待探测的 IPv4 地址列表。
+     *
+     * <p>支持：</p>
+     * <ul>
+     *   <li>CIDR：{@code 192.168.2.0/24}（前缀 22~32，最多 1024 个地址）</li>
+     *   <li>简写：{@code 192.168.2}、{@code 192.168.2.*}、{@code 192.168.2.x}（按 /24 扫描 1~254）</li>
+     *   <li>范围：{@code 192.168.2.1-254}、{@code 192.168.2.1-192.168.2.100}</li>
+     *   <li>单个 IP：{@code 192.168.2.30}</li>
+     * </ul>
+     * 输入非法或超过上限时返回空列表。
+     */
+    public static List<String> parseSubnetHosts(String input) {
+        List<String> hosts = new ArrayList<>();
+        if (input == null) return hosts;
+        String text = input.trim().replace('，', ',').replace('。', '.');
+        if (text.isEmpty()) return hosts;
+        try {
+            // CIDR
+            if (text.contains("/")) {
+                String[] parts = text.split("/");
+                if (parts.length != 2) return hosts;
+                int ip = parseIpv4Number(parts[0]);
+                int prefix;
+                try {
+                    prefix = Integer.parseInt(parts[1].trim());
+                } catch (Exception e) {
+                    return hosts;
+                }
+                if (ip < 0 || prefix < 16 || prefix > 32) return hosts;
+                int hostBits = 32 - prefix;
+                long count = hostBits == 0 ? 1 : (1L << hostBits);
+                if (count > SUBNET_MAX_HOSTS) return hosts;
+                long mask = hostBits == 0 ? 0xFFFFFFFFL : ((0xFFFFFFFFL << hostBits) & 0xFFFFFFFFL);
+                long network = ip & mask;
+                long first = hostBits >= 2 ? network + 1 : network;
+                long last = hostBits >= 2 ? (network | (~mask & 0xFFFFFFFFL)) - 1 : network;
+                for (long v = first; v <= last; v++) {
+                    hosts.add(ipv4ToString((int) v));
+                }
+                return hosts;
+            }
+            // 范围：a.b.c.d-e 或 a.b.c.d-a.b.c.e
+            int dash = text.indexOf('-');
+            if (dash > 0) {
+                String left = text.substring(0, dash).trim();
+                String right = text.substring(dash + 1).trim();
+                int start = parseIpv4Number(left);
+                if (start < 0 || right.isEmpty()) return hosts;
+                int end;
+                if (right.contains(".")) {
+                    end = parseIpv4Number(right);
+                } else {
+                    int lastOctet = parseIntOrMinusOne(right);
+                    end = (start & 0xFFFFFF00) | (lastOctet & 0xFF);
+                }
+                if (end < 0 || end < start || end - start >= SUBNET_MAX_HOSTS) return hosts;
+                for (int v = start; v <= end; v++) hosts.add(ipv4ToString(v));
+                return hosts;
+            }
+            // 简写 192.168.2 / 192.168.2.* / 192.168.2.x
+            String shortForm = text;
+            String lower = shortForm.toLowerCase();
+            if (lower.endsWith(".*") || lower.endsWith(".x")) {
+                shortForm = shortForm.substring(0, shortForm.length() - 2);
+            }
+            String[] octets = shortForm.split("\\.");
+            if (octets.length == 3) {
+                int a = parseIntOrMinusOne(octets[0]);
+                int b = parseIntOrMinusOne(octets[1]);
+                int c = parseIntOrMinusOne(octets[2]);
+                if (a < 0 || a > 255 || b < 0 || b > 255 || c < 0 || c > 255) return hosts;
+                for (int d = 1; d <= 254; d++) {
+                    hosts.add(a + "." + b + "." + c + "." + d);
+                }
+                return hosts;
+            }
+            // 单个 IP
+            int single = parseIpv4Number(text);
+            if (single >= 0) hosts.add(ipv4ToString(single));
+        } catch (Exception ignored) {
+        }
+        return hosts;
+    }
+
+    private static int parseIpv4Number(String s) {
+        if (s == null) return -1;
+        String[] parts = s.trim().split("\\.");
+        if (parts.length != 4) return -1;
+        int value = 0;
+        for (String p : parts) {
+            int n = parseIntOrMinusOne(p);
+            if (n < 0 || n > 255) return -1;
+            value = (value << 8) | n;
+        }
+        return value;
+    }
+
+    private static int parseIntOrMinusOne(String s) {
+        if (s == null) return -1;
+        String t = s.trim();
+        if (t.isEmpty() || t.length() > 3) return -1;
+        try {
+            return Integer.parseInt(t);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private static String ipv4ToString(int v) {
+        return ((v >> 24) & 0xFF) + "." + ((v >> 16) & 0xFF) + "."
+                + ((v >> 8) & 0xFF) + "." + (v & 0xFF);
+    }
+
+    /**
+     * 按网段搜索 ONVIF 设备（HTTP 探测 /onvif/device_service）。
+     *
+     * <p>WS-Discovery 组播只能发现同一广播域内的设备；跨网段/组播被拦截时，
+     * 用这里逐个地址发 GetSystemDateAndTime（ONVIF 标准里无需认证的操作）判断是不是
+     * ONVIF 设备，匿名允许时再取 GetDeviceInformation 补全厂商型号。</p>
+     *
+     * @param subnetText 用户输入的网段（格式见 {@link #parseSubnetHosts(String)}）
+     * @param listener   每发现一台设备实时回调（子线程）
+     * @return 发现的设备列表；输入非法时返回空列表
+     */
+    public static List<OnvifDevice> discoverDevicesBySubnet(String subnetText,
+                                                            DeviceDiscoveryListener listener) {
+        List<OnvifDevice> devices = java.util.Collections.synchronizedList(new ArrayList<>());
+        List<String> hosts = parseSubnetHosts(subnetText);
+        if (hosts.isEmpty()) return devices;
+
+        int threadCount = Math.min(48, Math.max(8, hosts.size()));
+        java.util.concurrent.ExecutorService pool =
+                java.util.concurrent.Executors.newFixedThreadPool(threadCount);
+        final java.util.concurrent.CountDownLatch latch =
+                new java.util.concurrent.CountDownLatch(hosts.size());
+        for (String host : hosts) {
+            pool.execute(() -> {
+                try {
+                    probeHostForOnvif(host, devices, listener);
+                } finally {
+                    latch.countDown();
+                }
+            });
+        }
+        pool.shutdown();
+        try {
+            latch.await(90, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        pool.shutdownNow();
+        Log.d(TAG, "网段搜索完成 " + subnetText + "，找到 " + devices.size() + " 个设备");
+        return devices;
+    }
+
+    /** 对单个地址依次尝试常见端口，命中 ONVIF 服务就登记（同一地址只算一台） */
+    private static void probeHostForOnvif(String ip, List<OnvifDevice> devices,
+                                          DeviceDiscoveryListener listener) {
+        for (int port : SUBNET_SCAN_PORTS) {
+            try {
+                String url = "http://" + ip + ":" + port + "/onvif/device_service";
+                String envelope = buildSoapEnvelope(
+                        "<soap:Body><tds:GetSystemDateAndTime/></soap:Body>", null, null);
+                Request request = new Request.Builder()
+                        .url(url)
+                        .post(RequestBody.create(envelope, SOAP_MEDIA_TYPE))
+                        .build();
+                try (Response response = SUBNET_PROBE_CLIENT.newCall(request).execute()) {
+                    int code = response.code();
+                    String body = response.body() != null ? response.body().string() : "";
+                    boolean onvif = code == 200 && (body.contains("GetSystemDateAndTimeResponse")
+                            || body.contains("SystemDateAndTime") || body.contains("Envelope"));
+                    boolean needAuth = code == 401 && response.header("WWW-Authenticate") != null;
+                    if (!onvif && !needAuth) continue;
+
+                    OnvifDevice device = new OnvifDevice();
+                    device.setIpAddress(ip);
+                    device.setPort(port);
+                    device.setName(ip);
+                    device.setUuid("subnet-" + ip + ":" + port);
+                    if (onvif) {
+                        enrichDeviceFromOnvif(ip, port, device);
+                    }
+                    addOrMergeDevice(devices, device, listener);
+                    return;
+                }
+            } catch (Exception ignored) {
+                // 该端口不通，继续试下一个
+            }
+        }
+    }
+
+    /** 匿名允许时取 GetDeviceInformation 补全厂商/型号/品牌 */
+    private static void enrichDeviceFromOnvif(String ip, int port, OnvifDevice device) {
+        try {
+            String url = "http://" + ip + ":" + port + "/onvif/device_service";
+            String envelope = buildSoapEnvelope(
+                    "<soap:Body><tds:GetDeviceInformation/></soap:Body>", null, null);
+            Request request = new Request.Builder()
+                    .url(url)
+                    .post(RequestBody.create(envelope, SOAP_MEDIA_TYPE))
+                    .build();
+            try (Response response = SUBNET_PROBE_CLIENT.newCall(request).execute()) {
+                if (response.code() != 200 || response.body() == null) return;
+                String body = response.body().string();
+                if (!body.contains("GetDeviceInformationResponse")) return;
+                parseDeviceInformation(body, device);
+                String manufacturer = device.getManufacturer();
+                String model = device.getModel();
+                if (!isEmpty(manufacturer) || !isEmpty(model)) {
+                    device.setName(!isEmpty(model) ? model : manufacturer);
+                    device.setBrand(detectBrand(manufacturer, model));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     // ========== 设备信息 ==========
     public static String getDeviceInformation(String serviceUrl, String username, String password) {
         try {

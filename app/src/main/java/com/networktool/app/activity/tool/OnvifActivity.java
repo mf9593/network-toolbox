@@ -133,6 +133,7 @@ public class OnvifActivity extends AppCompatActivity {
     private LinearLayout emptyView;
     private Button scanButton;
     private Button addManualButton;
+    private Button subnetScanButton;
     private Button clearButton;
     private ProgressBar scanProgressBar;
     private TextView scanStatusText;
@@ -276,7 +277,8 @@ public class OnvifActivity extends AppCompatActivity {
         // 次要操作按钮（扫描 / 手动添加 / 停止）统一 tonal 样式：淡主题底 + 主题色文字，
         // 背景色跟 ThemeManager 动态主题色；播放是主操作用 primary 实心。
         // TonalButton 的 XML 默认背景取静态 colorSecondaryContainer，不跟动态主题色，需在此重刷。
-        for (int id : new int[]{R.id.scanButton, R.id.addManualButton, R.id.rtspStopButton}) {
+        for (int id : new int[]{R.id.scanButton, R.id.subnetScanButton,
+                R.id.addManualButton, R.id.rtspStopButton}) {
             View button = findViewById(id);
             if (!(button instanceof com.google.android.material.button.MaterialButton)) continue;
             ThemeManager.applyTonalButton((com.google.android.material.button.MaterialButton) button);
@@ -287,6 +289,7 @@ public class OnvifActivity extends AppCompatActivity {
         }
         scanButton = findViewById(R.id.scanButton);
         addManualButton = findViewById(R.id.addManualButton);
+        subnetScanButton = findViewById(R.id.subnetScanButton);
         clearButton = findViewById(R.id.clearButton);
         // 清空是次要破坏性操作，用 TextButton（透明底 + 主题色文字）。
         // Material3 TextButton 的文字色取 XML 静态 colorPrimary，不跟 ThemeManager 动态主题色，
@@ -297,6 +300,7 @@ public class OnvifActivity extends AppCompatActivity {
         deviceCountText = findViewById(R.id.deviceCountText);
 
         scanButton.setOnClickListener(v -> startScan());
+        subnetScanButton.setOnClickListener(v -> showSubnetScanDialog());
         addManualButton.setOnClickListener(v -> showAddManualDialog());
         clearButton.setOnClickListener(v -> clearDevices());
         
@@ -484,6 +488,7 @@ public class OnvifActivity extends AppCompatActivity {
 
         isScanning = true;
         scanButton.setEnabled(false);
+        if (subnetScanButton != null) subnetScanButton.setEnabled(false);
         scanProgressBar.setVisibility(View.VISIBLE);
         scanStatusText.setText("正在扫描局域网内的 Onvif 设备（约 "
                 + (OnvifUtil.DEFAULT_DISCOVERY_TIMEOUT_MS / 1000) + " 秒）...");
@@ -547,6 +552,7 @@ public class OnvifActivity extends AppCompatActivity {
 
                     scanProgressBar.setVisibility(View.GONE);
                     scanButton.setEnabled(true);
+                    if (subnetScanButton != null) subnetScanButton.setEnabled(true);
                     isScanning = false;
                 });
             } catch (Exception e) {
@@ -555,6 +561,7 @@ public class OnvifActivity extends AppCompatActivity {
                     scanStatusText.setText("扫描失败: " + e.getMessage());
                     scanProgressBar.setVisibility(View.GONE);
                     scanButton.setEnabled(true);
+                    if (subnetScanButton != null) subnetScanButton.setEnabled(true);
                     isScanning = false;
                     Toast.makeText(OnvifActivity.this, "扫描失败: " + e.getMessage(), Toast.LENGTH_SHORT).show();
                 });
@@ -570,6 +577,136 @@ public class OnvifActivity extends AppCompatActivity {
             return;
         }
         mainHandler.post(action);
+    }
+
+    /**
+     * 网段搜索：输入网段后按 HTTP 探测该网段内的 ONVIF 设备。
+     *
+     * <p>与「扫描设备」的 WS-Discovery 组播不同，网段搜索逐个地址请求
+     * /onvif/device_service，可以跨网段/组播不通时使用。</p>
+     */
+    private void showSubnetScanDialog() {
+        View dialogView = LayoutInflater.from(this)
+                .inflate(R.layout.dialog_onvif_subnet_scan, null);
+        com.google.android.material.textfield.TextInputLayout inputLayout =
+                dialogView.findViewById(R.id.subnetInputLayout);
+        EditText subnetInput = dialogView.findViewById(R.id.subnetInput);
+        ThemeManager.applyInputTheme(inputLayout, this);
+
+        // 预填当前局域网 /24 网段
+        try {
+            String local = NetworkUtils.getLanLocalIpv4Address(this);
+            if (local != null && !local.isEmpty()) {
+                String prefix = NetworkUtils.subnetPrefix24(local);
+                if (prefix != null && !prefix.isEmpty()) {
+                    subnetInput.setText(prefix + "0/24");
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
+                .setTitle("网段搜索 ONVIF 设备")
+                .setView(dialogView)
+                .setPositiveButton("开始搜索", (dialog, which) -> {
+                    String text = subnetInput.getText() == null
+                            ? "" : subnetInput.getText().toString().trim();
+                    List<String> hosts = OnvifUtil.parseSubnetHosts(text);
+                    if (hosts.isEmpty()) {
+                        Toast.makeText(this, "网段格式不正确，例如 192.168.2.0/24 或 192.168.2",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    startSubnetScan(text, hosts.size());
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 按指定网段搜索 ONVIF 设备（HTTP 探测，可跨网段） */
+    private void startSubnetScan(String subnetText, int hostCount) {
+        if (isScanning) return;
+        if (executorService == null || executorService.isShutdown()) {
+            executorService = Executors.newCachedThreadPool();
+        }
+
+        isScanning = true;
+        scanButton.setEnabled(false);
+        if (subnetScanButton != null) subnetScanButton.setEnabled(false);
+        scanProgressBar.setVisibility(View.VISIBLE);
+        scanStatusText.setText("正在搜索网段 " + subnetText + "（" + hostCount + " 个地址）...");
+
+        // 清空列表：搜索过程中发现的设备会实时加进来
+        adapter.setDevices(new ArrayList<>());
+        updateDeviceCount();
+        emptyView.setVisibility(View.GONE);
+        recyclerView.setVisibility(View.VISIBLE);
+
+        final long startTime = System.currentTimeMillis();
+
+        executorService.execute(() -> {
+            try {
+                List<OnvifDevice> discovered = OnvifUtil.discoverDevicesBySubnet(
+                        subnetText,
+                        device -> runOnUiThreadSafe(() -> {
+                            if (!isScanning) return;
+                            adapter.upsertDevice(device);
+                            updateDeviceCount();
+                            scanStatusText.setText("正在搜索网段 " + subnetText + "… 已发现 "
+                                    + adapter.getItemCount() + " 个设备");
+                        }));
+
+                final List<OnvifDevice> devices =
+                        discovered != null ? discovered : new ArrayList<>();
+                try {
+                    Collections.sort(devices, new Comparator<OnvifDevice>() {
+                        @Override
+                        public int compare(OnvifDevice d1, OnvifDevice d2) {
+                            return compareIpAddresses(d1.getIpAddress(), d2.getIpAddress());
+                        }
+                    });
+                } catch (Exception sortEx) {
+                    AppErrorLogger.logError(TAG, "网段搜索排序失败: " + sortEx.getMessage(), sortEx);
+                }
+
+                final long cost = System.currentTimeMillis() - startTime;
+
+                runOnUiThreadSafe(() -> {
+                    adapter.setDevices(devices);
+                    updateDeviceCount();
+
+                    if (devices.isEmpty()) {
+                        scanStatusText.setText("网段 " + subnetText + " 内未发现 Onvif 设备（"
+                                + (cost / 1000) + " 秒）");
+                        emptyView.setVisibility(View.VISIBLE);
+                        recyclerView.setVisibility(View.GONE);
+                    } else {
+                        scanStatusText.setText("网段 " + subnetText + " 发现 " + devices.size()
+                                + " 个Onvif设备（" + (cost / 1000) + " 秒）");
+                        emptyView.setVisibility(View.GONE);
+                        recyclerView.setVisibility(View.VISIBLE);
+                        Toast.makeText(OnvifActivity.this,
+                                "发现 " + devices.size() + " 个设备", Toast.LENGTH_SHORT).show();
+                    }
+
+                    scanProgressBar.setVisibility(View.GONE);
+                    scanButton.setEnabled(true);
+                    if (subnetScanButton != null) subnetScanButton.setEnabled(true);
+                    isScanning = false;
+                });
+            } catch (Exception e) {
+                AppErrorLogger.logError(TAG, "网段搜索异常: " + e.getMessage(), e);
+                runOnUiThreadSafe(() -> {
+                    scanStatusText.setText("网段搜索失败: " + e.getMessage());
+                    scanProgressBar.setVisibility(View.GONE);
+                    scanButton.setEnabled(true);
+                    if (subnetScanButton != null) subnetScanButton.setEnabled(true);
+                    isScanning = false;
+                    Toast.makeText(OnvifActivity.this, "网段搜索失败: " + e.getMessage(),
+                            Toast.LENGTH_SHORT).show();
+                });
+            }
+        });
     }
 
     /**
