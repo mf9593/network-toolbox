@@ -1388,16 +1388,14 @@ public class OnvifActivity extends AppCompatActivity {
             return;
         }
 
-        String[] streamOptions = {"主码流 (高清)", "子码流 (流畅)"};
-        
-        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
-                .setTitle("选择视频流")
-                .setItems(streamOptions, (dialog, which) -> {
-                    boolean useMainStream = (which == 0);
-                    getStreamUriForPreview(device, useMainStream);
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        java.util.List<com.networktool.app.adapter.ScanOptionAdapter.Option> options =
+                new java.util.ArrayList<>();
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("main",
+                "主码流 (高清)", "分辨率高、画质清晰，带宽占用较大"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("sub",
+                "子码流 (流畅)", "分辨率低、更流畅，带宽占用较小"));
+        com.networktool.app.util.OptionSheets.show(this, "选择视频流", device.getDisplayName(),
+                options, null, option -> getStreamUriForPreview(device, "main".equals(option.key)));
     }
 
     /**
@@ -1552,22 +1550,39 @@ public class OnvifActivity extends AppCompatActivity {
         menuItems.add("免登录尝试重启");
         menuItems.add("同步时间");
 
-        String[] menuArray = menuItems.toArray(new String[0]);
+        java.util.List<com.networktool.app.adapter.ScanOptionAdapter.Option> options =
+                new java.util.ArrayList<>();
+        if (hasBrand) {
+            options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("brand",
+                    "品牌: " + device.getBrand(), "已识别的设备品牌"));
+        }
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("0",
+                "访问后台", "打开设备 Web 管理页面"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("1",
+                "修改OSD", "设置画面叠加文字"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("2",
+                "预览视频流 (主/子码流)", "选择码流后实时播放"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("3",
+                "获取视频配置", "读取当前编码参数"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("4",
+                "修改视频配置", "编码、分辨率与帧率"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("5",
+                "修改网络配置", "IP、DNS 等网络参数"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("6",
+                "重启摄像头（需登录）", "需要设备账号密码"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("7",
+                "免登录尝试重启", "尝试无需登录直接重启"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("8",
+                "同步时间", "按设备时区校准时间"));
 
-        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
-                .setTitle("设备功能菜单 - " + device.getDisplayName())
-                .setItems(menuArray, (dialog, which) -> {
-                    // 根据点击的位置执行对应操作
-                    if (hasBrand && which == 0) {
-                        // 点击的是品牌信息项
+        com.networktool.app.util.OptionSheets.show(this, "设备功能菜单", device.getDisplayName(),
+                options, null, option -> {
+                    String key = option.key;
+                    if ("brand".equals(key)) {
                         Toast.makeText(this, "设备品牌: " + device.getBrand(), Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    
-                    // 计算实际功能索引（减去品牌项）
-                    int actionIndex = hasBrand ? which - 1 : which;
-                    
-                    switch (actionIndex) {
+                    switch (Integer.parseInt(key)) {
                         case 0:
                             openDeviceWebBackend(device);
                             break;
@@ -1598,9 +1613,7 @@ public class OnvifActivity extends AppCompatActivity {
                         default:
                             break;
                     }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                });
     }
 
     /**

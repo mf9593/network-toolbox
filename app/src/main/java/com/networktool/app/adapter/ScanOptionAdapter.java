@@ -74,7 +74,10 @@ public class ScanOptionAdapter extends RecyclerView.Adapter<ScanOptionAdapter.Vi
                 : option.key.equals(selectedKey);
 
         holder.title.setText(option.title);
-        holder.desc.setText(option.desc);
+        // 说明文字为空时整行隐藏，避免底部弹窗里多出一条空行
+        boolean hasDesc = option.desc != null && !option.desc.isEmpty();
+        holder.desc.setVisibility(hasDesc ? View.VISIBLE : View.GONE);
+        if (hasDesc) holder.desc.setText(option.desc);
 
         int accent = ThemeManager.getAccessibleThemeColor(context);
         holder.card.setStrokeColor(selected ? accent : ThemeManager.getOutlineVariantColor(context));

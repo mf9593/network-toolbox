@@ -2277,24 +2277,20 @@ public class LanChatRoomActivity extends AppCompatActivity implements LanChatMan
      * 显示好友选项菜单
      */
     private void showFriendOptions(LanChatManager.LanPeer peer) {
-        AlertDialog.Builder builder = new com.networktool.app.util.ThemedAlertDialogBuilder(this);
-        builder.setTitle(peer.getUserName());
-
-        String[] options = {"查看详情", "发起私聊"};
-
-        builder.setItems(options, (dialog, which) -> {
-            switch (which) {
-                case 0: // 查看详情
-                    showFriendDetails(peer);
-                    break;
-                case 1: // 发起私聊
-                    startPrivateChat(peer);
-                    break;
-            }
-        });
-
-        builder.setNegativeButton("取消", null);
-        builder.show();
+        java.util.List<com.networktool.app.adapter.ScanOptionAdapter.Option> options =
+                new java.util.ArrayList<>();
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("detail",
+                "查看详情", "在线状态与网络信息"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("chat",
+                "发起私聊", "与该好友一对一聊天"));
+        com.networktool.app.util.OptionSheets.show(this, peer.getUserName(),
+                "局域网好友", options, null, option -> {
+                    if ("detail".equals(option.key)) {
+                        showFriendDetails(peer);
+                    } else if ("chat".equals(option.key)) {
+                        startPrivateChat(peer);
+                    }
+                });
     }
 
     /**

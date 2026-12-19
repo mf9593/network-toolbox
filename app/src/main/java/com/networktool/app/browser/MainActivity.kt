@@ -1,6 +1,8 @@
 package com.networktool.app.browser
 
 import com.networktool.app.R
+import com.networktool.app.adapter.ScanOptionAdapter
+import com.networktool.app.util.OptionSheets
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -1679,16 +1681,12 @@ open class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "未找到测速网站列表", Toast.LENGTH_SHORT).show()
             return
         }
-        val names = sites.map { it.first }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle("切换测速网站")
-            .setItems(names) { _, which ->
-                val site = sites[which]
-                BrowserLog.i(TAG, "切换测速网站 ${site.first} ${site.second}")
-                navigateTo(site.second)
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        val options = sites.map { ScanOptionAdapter.Option(it.second, it.first, it.second) }
+        val currentUrl = current?.url
+        OptionSheets.show(this, "切换测速网站", "选择要打开的测速网页", options, currentUrl) { option ->
+            BrowserLog.i(TAG, "切换测速网站 ${option.title} ${option.key}")
+            navigateTo(option.key)
+        }
     }
 
     /** 读取 assets/speed_test_sites.json 里的测速站点列表 */

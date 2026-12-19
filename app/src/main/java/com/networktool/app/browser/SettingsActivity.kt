@@ -1,6 +1,8 @@
 package com.networktool.app.browser
 
 import com.networktool.app.R
+import com.networktool.app.adapter.ScanOptionAdapter
+import com.networktool.app.util.OptionSheets
 
 import android.Manifest
 import android.content.BroadcastReceiver
@@ -932,18 +934,15 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showUaDialog() {
-        val ids = Prefs.UA_PRESETS.map { it.first }.toIntArray()
-        val labels = Prefs.UA_PRESETS.map { it.second }.toTypedArray()
-        val index = ids.indexOf(prefs.uaPreset).coerceAtLeast(0)
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.db_setting_ua)
-            .setSingleChoiceItems(labels, index) { dialog, which ->
-                dialog.dismiss()
-                if (ids[which] == Prefs.UA_CUSTOM) showCustomUaDialog()
-                else applyUaPreset(ids[which])
-            }
-            .setNegativeButton(R.string.db_cancel, null)
-            .show()
+        val options = Prefs.UA_PRESETS.map {
+            ScanOptionAdapter.Option(it.first.toString(), it.second, "")
+        }
+        OptionSheets.show(this, getString(R.string.db_setting_ua),
+            "选择浏览器标识", options, prefs.uaPreset.toString()) { option ->
+            val id = option.key.toInt()
+            if (id == Prefs.UA_CUSTOM) showCustomUaDialog()
+            else applyUaPreset(id)
+        }
     }
 
     private fun showCustomUaDialog() {

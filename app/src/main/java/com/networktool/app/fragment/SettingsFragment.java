@@ -25,6 +25,7 @@ import com.networktool.app.activity.settings.RuntimeLogActivity;
 import com.networktool.app.activity.settings.ThemeActivity;
 import com.networktool.app.activity.settings.UpdateLogActivity;
 import com.networktool.app.activity.settings.UserAgreementActivity;
+import com.networktool.app.adapter.ScanOptionAdapter;
 import com.networktool.app.adapter.SettingAdapter;
 import com.networktool.app.BuildConfig;
 import com.networktool.app.model.SettingItem;
@@ -134,20 +135,19 @@ public class SettingsFragment extends Fragment implements SettingAdapter.OnSetti
     private void onUrlOpenMode(SettingItem setting) {
         if (!isAdded()) return;
         String current = UrlOpenHelper.getMode(requireContext());
-        String[] labels = {"内置浏览器", "默认浏览器"};
-        String[] values = {UrlOpenHelper.MODE_INTERNAL, UrlOpenHelper.MODE_EXTERNAL};
-        int checked = UrlOpenHelper.MODE_EXTERNAL.equals(current) ? 1 : 0;
-        new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
-                .setTitle("网址跳转方式")
-                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
-                    UrlOpenHelper.setMode(requireContext(), values[which]);
-                    dialog.dismiss();
+        List<ScanOptionAdapter.Option> options = new ArrayList<>();
+        options.add(new ScanOptionAdapter.Option(UrlOpenHelper.MODE_INTERNAL, "内置浏览器",
+                "在本应用内打开，支持多标签与桌面级排版"));
+        options.add(new ScanOptionAdapter.Option(UrlOpenHelper.MODE_EXTERNAL, "默认浏览器",
+                "调用系统默认浏览器打开链接"));
+        com.networktool.app.util.OptionSheets.show(requireContext(), "网址跳转方式",
+                "选择应用内链接的打开方式", options, current, option -> {
+                    UrlOpenHelper.setMode(requireContext(), option.key);
                     // 刷新副标题
                     setupSettings();
-                    Toast.makeText(requireContext(), "已切换为" + labels[which], Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                    Toast.makeText(requireContext(), "已切换为" + option.title,
+                            Toast.LENGTH_SHORT).show();
+                });
     }
 
     /** 运行日志：崩溃日志（持久化）+ 本次运行报文（内存） */
@@ -161,15 +161,20 @@ public class SettingsFragment extends Fragment implements SettingAdapter.OnSetti
 
     private void onThemeMode(SettingItem setting) {
         int current = ThemeManager.getThemeMode();
-        String[] modes = {"跟随系统", "浅色", "深色"};
-        new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
-                .setTitle("深色模式")
-                .setSingleChoiceItems(modes, current, (dialog, which) -> {
-                    dialog.dismiss();
-                    ThemeManager.setThemeMode(which);
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        List<ScanOptionAdapter.Option> modes = new ArrayList<>();
+        modes.add(new ScanOptionAdapter.Option("0", "跟随系统", "跟随系统的深色模式开关"));
+        modes.add(new ScanOptionAdapter.Option("1", "浅色", "始终使用浅色外观"));
+        modes.add(new ScanOptionAdapter.Option("2", "深色", "始终使用深色外观"));
+        com.networktool.app.util.OptionSheets.show(requireContext(), "深色模式", "选择应用外观",
+                modes, String.valueOf(current), option -> {
+                    ThemeManager.setThemeMode(Integer.parseInt(option.key));
+                    if (themeModeItem != null) {
+                        themeModeItem.setSubtitle(ThemeManager.getThemeModeLabel());
+                    }
+                    if (adapter != null) {
+                        adapter.notifyDataSetChanged();
+                    }
+                });
     }
 
     private void onPermissionManager(SettingItem setting) {

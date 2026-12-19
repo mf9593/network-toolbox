@@ -579,18 +579,20 @@ public class SavedNetworkActivity extends AppCompatActivity {
     }
 
     private void showNetworkOptions(SavedNetworkModel network) {
-        String[] options = {"查看详情", "忘记此网络"};
-
-        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
-                .setTitle(network.getSsid())
-                .setItems(options, (dialog, which) -> {
-                    if (which == 0) {
+        java.util.List<com.networktool.app.adapter.ScanOptionAdapter.Option> options =
+                new java.util.ArrayList<>();
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("detail",
+                "查看详情", "密码、安全类型与信号等完整信息"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("forget",
+                "忘记此网络", "从系统保存的网络中删除"));
+        com.networktool.app.util.OptionSheets.show(this, network.getSsid(),
+                "已保存的网络", options, null, option -> {
+                    if ("detail".equals(option.key)) {
                         showNetworkDetails(network);
-                    } else if (which == 1) {
+                    } else if ("forget".equals(option.key)) {
                         forgetNetwork(network);
                     }
-                })
-                .show();
+                });
     }
 
     /**

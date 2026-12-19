@@ -981,20 +981,26 @@ public class SadpActivity extends AppCompatActivity {
      * 显示设备功能菜单
      */
     private void showDeviceMenuDialog(SadpDevice device) {
-        String[] menuItems = {
-            "获取设备信息",
-            "获取RTSP预览视频",
-            "修改视频配置",
-            "重启设备",
-            "同步时间",
-            "修改设备密码",
-            "复制IP地址"
-        };
+        java.util.List<com.networktool.app.adapter.ScanOptionAdapter.Option> options =
+                new java.util.ArrayList<>();
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("0",
+                "获取设备信息", "读取设备名称、序列号等"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("1",
+                "获取RTSP预览视频", "取流地址并跳转播放"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("2",
+                "修改视频配置", "编码、分辨率与帧率"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("3",
+                "重启设备", "远程重启设备"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("4",
+                "同步时间", "按 PC 时间校准设备"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("5",
+                "修改设备密码", "更改 admin 密码"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("6",
+                "复制IP地址", "复制设备 IP 到剪贴板"));
 
-        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
-                .setTitle("设备功能菜单 - " + device.getDisplayName())
-                .setItems(menuItems, (dialog, which) -> {
-                    switch (which) {
+        com.networktool.app.util.OptionSheets.show(this, "设备功能菜单", device.getDisplayName(),
+                options, null, option -> {
+                    switch (Integer.parseInt(option.key)) {
                         case 0:
                             getDeviceInfo(device);
                             break;
@@ -1018,9 +1024,7 @@ public class SadpActivity extends AppCompatActivity {
                             Toast.makeText(this, "已复制IP地址", Toast.LENGTH_SHORT).show();
                             break;
                     }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                });
     }
 
     /**

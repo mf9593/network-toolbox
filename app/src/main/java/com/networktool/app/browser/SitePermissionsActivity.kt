@@ -1,6 +1,8 @@
 package com.networktool.app.browser
 
 import com.networktool.app.R
+import com.networktool.app.adapter.ScanOptionAdapter
+import com.networktool.app.util.OptionSheets
 
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -121,34 +123,30 @@ class SitePermissionsActivity : AppCompatActivity() {
     /** 点站点：改成 询问 / 允许 / 阻止（和 Chrome 的单站点设置一样） */
     private fun showSiteDialog(origin: String) {
         val current = store.siteState(type, origin)
-        val labels = arrayOf(
-            getString(R.string.db_site_perm_ask),
-            getString(R.string.db_site_perm_allow),
-            getString(R.string.db_site_perm_block)
+        val options = listOf(
+            ScanOptionAdapter.Option("ask", getString(R.string.db_site_perm_ask), ""),
+            ScanOptionAdapter.Option("allow", getString(R.string.db_site_perm_allow), ""),
+            ScanOptionAdapter.Option("block", getString(R.string.db_site_perm_block), "")
         )
-        val index = when (current) {
-            SitePermissions.ALLOW -> 1
-            SitePermissions.BLOCK -> 2
-            else -> 0
+        val currentKey = when (current) {
+            SitePermissions.ALLOW -> "allow"
+            SitePermissions.BLOCK -> "block"
+            else -> "ask"
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.db_site_perm_site_title, SitePermissions.siteLabel(origin)))
-            .setSingleChoiceItems(labels, index) { dialog, which ->
-                dialog.dismiss()
-                val state = when (which) {
-                    1 -> SitePermissions.ALLOW
-                    2 -> SitePermissions.BLOCK
-                    else -> SitePermissions.ASK
-                }
-                store.setSiteState(type, origin, state)
-                BrowserLog.i(
-                    TAG,
-                    "站点设置 $origin ${SitePermissions.label(type)}=${SitePermissions.stateLabel(state)}"
-                )
-                render()
+        OptionSheets.show(this, getString(R.string.db_site_perm_site_title, SitePermissions.siteLabel(origin)),
+            null, options, currentKey) { option ->
+            val state = when (option.key) {
+                "allow" -> SitePermissions.ALLOW
+                "block" -> SitePermissions.BLOCK
+                else -> SitePermissions.ASK
             }
-            .setNegativeButton(R.string.db_cancel, null)
-            .show()
+            store.setSiteState(type, origin, state)
+            BrowserLog.i(
+                TAG,
+                "站点设置 $origin ${SitePermissions.label(type)}=${SitePermissions.stateLabel(state)}"
+            )
+            render()
+        }
     }
 
     private fun confirmRemoveSite(origin: String) {

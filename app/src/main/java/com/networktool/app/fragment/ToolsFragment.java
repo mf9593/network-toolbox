@@ -429,27 +429,27 @@ public class ToolsFragment extends Fragment
         if (title == null) return;
         int index = favorites.indexOf(title);
         if (index < 0) return;
-        List<String> actions = new ArrayList<>();
-        if (index > 0) actions.add("上移");
-        if (index < favorites.size() - 1) actions.add("下移");
-        actions.add("移出常用");
-        new com.networktool.app.util.ThemedAlertDialogBuilder(requireContext())
-                .setTitle(title)
-                .setItems(actions.toArray(new String[0]), (dialog, which) -> {
-                    String action = actions.get(which);
+        List<com.networktool.app.adapter.ScanOptionAdapter.Option> options = new ArrayList<>();
+        if (index > 0) options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("up",
+                "上移", "在常用区排到前一位"));
+        if (index < favorites.size() - 1) options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("down",
+                "下移", "在常用区排到后一位"));
+        options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option("remove",
+                "移出常用", "从常用区移除，工具仍在列表里"));
+        com.networktool.app.util.OptionSheets.show(requireContext(), title, "常用工具操作",
+                options, null, option -> {
                     int current = favorites.indexOf(title);
-                    if ("上移".equals(action) && current > 0) {
+                    if ("up".equals(option.key) && current > 0) {
                         java.util.Collections.swap(favorites, current, current - 1);
-                    } else if ("下移".equals(action) && current >= 0
+                    } else if ("down".equals(option.key) && current >= 0
                             && current < favorites.size() - 1) {
                         java.util.Collections.swap(favorites, current, current + 1);
-                    } else if ("移出常用".equals(action)) {
+                    } else if ("remove".equals(option.key)) {
                         favorites.remove(title);
                     }
                     saveSet(KEY_FAVORITES, new LinkedHashSet<>(favorites));
                     rebuildList();
-                })
-                .show();
+                });
     }
 
     private boolean matches(ToolItem tool, String query) {

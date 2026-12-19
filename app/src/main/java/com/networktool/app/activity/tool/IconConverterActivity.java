@@ -309,17 +309,20 @@ public class IconConverterActivity extends AppCompatActivity {
     }
 
     private void showResolutionPicker(Runnable onSelected) {
-        String[] labels = {"128×128", "256×256", "512×512", "1024×1024", "2048×2048"};
         int[][] sizes = {{128,128}, {256,256}, {512,512}, {1024,1024}, {2048,2048}};
-        com.networktool.app.util.ThemedAlertDialogBuilder b = new com.networktool.app.util.ThemedAlertDialogBuilder(this);
-        b.setTitle("选择导出分辨率");
-        b.setItems(labels, (dialog, which) -> {
-            pendingExportWidth = sizes[which][0];
-            pendingExportHeight = sizes[which][1];
-            onSelected.run();
-        });
-        b.setNegativeButton("取消", null);
-        b.show();
+        java.util.List<com.networktool.app.adapter.ScanOptionAdapter.Option> options =
+                new java.util.ArrayList<>();
+        for (int[] size : sizes) {
+            options.add(new com.networktool.app.adapter.ScanOptionAdapter.Option(
+                    size[0] + "x" + size[1], size[0] + "×" + size[1], ""));
+        }
+        com.networktool.app.util.OptionSheets.show(this, "选择导出分辨率",
+                "导出 PNG 时的尺寸", options, null, option -> {
+                    String[] parts = option.key.split("x");
+                    pendingExportWidth = Integer.parseInt(parts[0]);
+                    pendingExportHeight = Integer.parseInt(parts[1]);
+                    onSelected.run();
+                });
     }
 
     private void loadSampleXml() {
