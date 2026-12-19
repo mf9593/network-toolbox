@@ -124,8 +124,8 @@ public final class UrlOpenHelper {
     /** 浏览器测速模式 extra（与 browser.MainActivity.EXTRA_SPEED_TEST 保持一致） */
     public static final String EXTRA_SPEED_TEST = "speed_test_mode";
 
-    /** 网络测速默认打开的测速网页 */
-    public static final String SPEED_TEST_DEFAULT_URL = "https://m.speedtest.cn/";
+    /** 网络测速默认打开的测速网页（广东电信测速） */
+    public static final String SPEED_TEST_DEFAULT_URL = "https://10000.gd.cn/html5-speedtest/#/";
 
     /**
      * 网络测速入口：用内置浏览器打开测速网页（测速模式，菜单里带「切换测速网站」）。
