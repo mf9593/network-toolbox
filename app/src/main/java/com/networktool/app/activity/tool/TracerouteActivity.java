@@ -94,6 +94,14 @@ public class TracerouteActivity extends AppCompatActivity {
         int surfaceColor = ThemeManager.getSurfaceColor();
         formCard.setCardBackgroundColor(surfaceColor);
         resultCard.setCardBackgroundColor(surfaceColor);
+
+        // 扫描进度条跟随运行时主题色：XML 里 ?attr/colorPrimary 是静态值，
+        // 换主题配色后不会变，需按 ThemeManager 当前主题色重刷
+        if (progressBar != null) {
+            int accentColor = ThemeManager.getAccessibleThemeColor(this);
+            progressBar.setIndicatorColor(accentColor);
+            progressBar.setTrackColor(ThemeManager.getChipSurfaceColor(this));
+        }
     }
 
     private void setupToolbar() {
