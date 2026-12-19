@@ -44,6 +44,7 @@ import com.networktool.app.util.DebugLogger;
 import com.networktool.app.util.FullscreenHelper;
 import com.networktool.app.util.LanNetworkHelper;
 import com.networktool.app.util.NetworkUtils;
+import com.networktool.app.util.OnvifUtil;
 import com.networktool.app.util.ThemeManager;
 
 import java.io.BufferedReader;
@@ -91,6 +92,10 @@ public class SadpActivity extends AppCompatActivity {
     private RecyclerView recyclerView;
     private View emptyView;
     private MaterialButton scanButton;
+    private MaterialButton addManualButton;
+    private MaterialButton clearButton;
+    private MaterialButton subnetSearchButton;
+    private EditText subnetInput;
     private ProgressBar scanProgressBar;
     private TextView scanStatusText;
     private TextView deviceCountText;
@@ -217,24 +222,71 @@ public class SadpActivity extends AppCompatActivity {
             rtspFullscreenBtn.setOnClickListener(v -> toggleFullscreen());
         }
 
-        // 共用布局里 ONVIF 专用的按钮，SADP 页隐藏
-        View manualAdd = findViewById(R.id.addManualButton);
-        if (manualAdd != null) manualAdd.setVisibility(View.GONE);
-        View subnetCard = findViewById(R.id.subnetSearchCard);
-        if (subnetCard != null) subnetCard.setVisibility(View.GONE);
-        View clearAll = findViewById(R.id.clearButton);
-        if (clearAll != null) clearAll.setVisibility(View.GONE);
-
         ThemeManager.setupResultCard(findViewById(R.id.infoCard), this);
         // RTSP 预览页的两张卡片也要跟随主题色，否则会露出 Material3 默认灰紫底
         ThemeManager.setupResultCard(findViewById(R.id.rtspAddressCard), this);
         ThemeManager.setupResultCard(findViewById(R.id.rtspTransportCard), this);
-        // 与 ONVIF 调试页同款：扫描设备用 tonal 按钮（淡主题底 + 主题色文字）
-        ThemeManager.applyTonalButton(scanButton);
+        // 与 ONVIF 调试页同款：扫描 / 手动添加 / 网段搜索 用 tonal 按钮
+        addManualButton = findViewById(R.id.addManualButton);
+        clearButton = findViewById(R.id.clearButton);
+        subnetSearchButton = findViewById(R.id.subnetSearchButton);
+        for (int id : new int[]{R.id.scanButton, R.id.addManualButton,
+                R.id.subnetSearchButton, R.id.rtspStopButton}) {
+            View button = findViewById(id);
+            if (!(button instanceof MaterialButton)) continue;
+            ThemeManager.applyTonalButton((MaterialButton) button);
+        }
+        if (clearButton != null) {
+            clearButton.setTextColor(ThemeManager.getAccessibleThemeColor(this));
+        }
         ThemeManager.applyPrimaryButton(rtspPlayButton);
-        // 停止用 tonal 样式，避免两个同等重量的实心按钮并排
-        ThemeManager.applyTonalButton(rtspStopButton);
         scanStatusText.setTextColor(ThemeManager.getOnSurfaceVariantColor(this));
+
+        // 网段搜索卡片（输入框 + 搜索按钮 + 说明）
+        View subnetCard = findViewById(R.id.subnetSearchCard);
+        if (subnetCard instanceof com.google.android.material.card.MaterialCardView) {
+            ThemeManager.setupResultCard(
+                    (com.google.android.material.card.MaterialCardView) subnetCard, this);
+        }
+        View subnetIcon = findViewById(R.id.subnetSearchIcon);
+        if (subnetIcon instanceof ImageView) {
+            ((ImageView) subnetIcon).setImageTintList(
+                    android.content.res.ColorStateList.valueOf(
+                            ThemeManager.getAccessibleThemeColor(this)));
+        }
+        View subnetInputLayout = findViewById(R.id.subnetInputLayout);
+        if (subnetInputLayout instanceof com.google.android.material.textfield.TextInputLayout) {
+            ThemeManager.applyInputTheme(
+                    (com.google.android.material.textfield.TextInputLayout) subnetInputLayout, this);
+        }
+        View subnetHint = findViewById(R.id.subnetHint);
+        if (subnetHint instanceof TextView) {
+            ((TextView) subnetHint).setTextColor(
+                    ThemeManager.getOnSurfaceVariantColor(this));
+            ((TextView) subnetHint).setText(
+                    "支持 192.168.2.0/24、192.168.2（默认 /24）、192.168.2.1-254 或单个 IP；"
+                            + "按 SADP 单播与 HTTP ISAPI 探测海康设备，可搜索跨网段设备");
+        }
+        subnetInput = findViewById(R.id.subnetInput);
+        if (subnetInput != null) {
+            try {
+                String local = NetworkUtils.getLanLocalIpv4Address(this);
+                if (local != null && !local.isEmpty()) {
+                    String prefix = NetworkUtils.subnetPrefix24(local);
+                    if (prefix != null && !prefix.isEmpty()) {
+                        subnetInput.setText(prefix + "0/24");
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            subnetInput.setOnEditorActionListener((v, actionId, event) -> {
+                startSubnetScanFromCard();
+                return true;
+            });
+        }
+        if (subnetSearchButton != null) {
+            subnetSearchButton.setOnClickListener(v -> startSubnetScanFromCard());
+        }
 
         // 预览页控件跟随运行时主题色：Material3 默认取主题里写死的 colorPrimary，
         // 换主题色后输入框描边、单选圆环、Tab 指示器还是旧颜色。
@@ -259,6 +311,12 @@ public class SadpActivity extends AppCompatActivity {
         }
 
         scanButton.setOnClickListener(v -> startScan());
+        if (addManualButton != null) {
+            addManualButton.setOnClickListener(v -> showAddManualDialog());
+        }
+        if (clearButton != null) {
+            clearButton.setOnClickListener(v -> clearDevices());
+        }
         rtspPlayButton.setOnClickListener(v -> startRtspPlayback());
         rtspStopButton.setOnClickListener(v -> stopRtspPlayback());
         
@@ -318,6 +376,356 @@ public class SadpActivity extends AppCompatActivity {
         recyclerView.setAdapter(adapter);
     }
 
+    /** 解析一条 SADP 响应报文；非 SADP 响应或重复序列号返回 null */
+    private SadpDevice parseSadpResponse(String responseStr, String senderIp,
+                                         java.util.Set<String> seenSerialNumbers) {
+        if (responseStr == null) return null;
+        if (!responseStr.contains("DeviceSN") && !responseStr.contains("<ProbeMatch>")) {
+            return null;
+        }
+        String serialNumber = extractXmlValue(responseStr, "DeviceSN");
+        if (serialNumber == null || serialNumber.isEmpty()) {
+            return null;
+        }
+        if (seenSerialNumbers != null && !seenSerialNumbers.add(serialNumber)) {
+            return null;
+        }
+        SadpDevice device = new SadpDevice();
+        device.setSerialNumber(serialNumber);
+        device.setIpAddress(senderIp);
+        String model = extractXmlValue(responseStr, "DeviceModel");
+        if (model.isEmpty()) model = extractXmlValue(responseStr, "DeviceDescription");
+        device.setModel(model);
+        String mac = extractXmlValue(responseStr, "MAC");
+        if (mac.isEmpty()) mac = extractXmlValue(responseStr, "MacAddress");
+        device.setMacAddress(mac);
+        device.setSubnetMask(extractXmlValue(responseStr, "IPv4SubnetMask"));
+        device.setGateway(extractXmlValue(responseStr, "IPv4Gateway"));
+        String firmware = extractXmlValue(responseStr, "DeviceFirmwareVersion");
+        if (firmware.isEmpty()) firmware = extractXmlValue(responseStr, "SoftwareVersion");
+        device.setFirmwareVersion(firmware);
+        String portStr = extractXmlValue(responseStr, "HttpPort");
+        if (portStr.isEmpty()) portStr = extractXmlValue(responseStr, "DevicePort");
+        try {
+            device.setPort(Integer.parseInt(portStr));
+        } catch (NumberFormatException e) {
+            device.setPort(80);
+        }
+        device.setOnline(true);
+        return device;
+    }
+
+    /** 一次扫描期间禁用 / 恢复所有扫描相关按钮 */
+    private void setScanButtonsEnabled(boolean enabled) {
+        scanButton.setEnabled(enabled);
+        if (addManualButton != null) addManualButton.setEnabled(enabled);
+        if (subnetSearchButton != null) subnetSearchButton.setEnabled(enabled);
+    }
+
+    /** 清空设备列表并回到空态 */
+    private void clearDevices() {
+        if (isScanning) return;
+        deviceList.clear();
+        adapter.setDevices(deviceList);
+        deviceCountText.setText("0 个设备");
+        emptyView.setVisibility(View.VISIBLE);
+        recyclerView.setVisibility(View.GONE);
+        scanStatusText.setText("点击「扫描设备」搜索局域网内的海康设备");
+    }
+
+    /** 手动添加海康设备（IP + HTTP 端口 + 可选名称） */
+    private void showAddManualDialog() {
+        View dialogView = LayoutInflater.from(this)
+                .inflate(R.layout.dialog_add_onvif_device, null);
+        EditText ipEdit = dialogView.findViewById(R.id.ipEdit);
+        EditText portEdit = dialogView.findViewById(R.id.portEdit);
+        EditText nameEdit = dialogView.findViewById(R.id.nameEdit);
+        portEdit.setText("80");
+
+        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
+                .setTitle("手动添加海康设备")
+                .setView(dialogView)
+                .setPositiveButton("添加", (dialog, which) -> {
+                    String ip = ipEdit.getText().toString().trim();
+                    String portStr = portEdit.getText().toString().trim();
+                    String name = nameEdit.getText().toString().trim();
+                    if (ip.isEmpty()) {
+                        Toast.makeText(this, "请输入IP地址", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    int port = 80;
+                    try {
+                        port = Integer.parseInt(portStr);
+                    } catch (NumberFormatException ignored) {
+                    }
+                    if (port <= 0 || port > 65535) port = 80;
+                    for (SadpDevice d : adapter.getDevices()) {
+                        if (ip.equals(d.getIpAddress()) && d.getPort() == port) {
+                            Toast.makeText(this, "该设备已在列表中", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                    }
+                    SadpDevice device = new SadpDevice();
+                    device.setIpAddress(ip);
+                    device.setPort(port);
+                    if (!name.isEmpty()) device.setModel(name);
+                    device.setOnline(true);
+                    adapter.addDevice(device);
+                    deviceCountText.setText(adapter.getItemCount() + " 个设备");
+                    emptyView.setVisibility(View.GONE);
+                    recyclerView.setVisibility(View.VISIBLE);
+                    Toast.makeText(this, "设备已添加", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 网段搜索：读取卡片输入后开始按网段探测 */
+    private void startSubnetScanFromCard() {
+        if (subnetInput == null) return;
+        if (isScanning) return;
+        String text = subnetInput.getText() == null ? "" : subnetInput.getText().toString().trim();
+        List<String> hosts = OnvifUtil.parseSubnetHosts(text);
+        if (hosts.isEmpty()) {
+            Toast.makeText(this, "网段格式不正确，例如 192.168.2.0/24 或 192.168.2",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null && subnetInput.getWindowToken() != null) {
+                imm.hideSoftInputFromWindow(subnetInput.getWindowToken(), 0);
+            }
+            subnetInput.clearFocus();
+        } catch (Exception ignored) {
+        }
+        startSubnetScan(text, hosts);
+    }
+
+    /** 网段搜索时 HTTP ISAPI 探测尝试的端口（默认 80，部分设备改到 8080/8000） */
+    private static final int[] SADP_SUBNET_HTTP_PORTS = {80, 8080, 8000};
+
+    /**
+     * 按网段搜索海康设备：
+     * 1) 给网段内每个地址单播发送 SADP Probe（UDP 37020），设备应答直接解析成完整信息；
+     * 2) 对单播没命中的地址再做 HTTP ISAPI 探测（GET /ISAPI/System/deviceInfo），
+     *    返回 200 或 401+WWW-Authenticate: Digest 都算海康/ISAPI 设备。
+     */
+    private void startSubnetScan(String subnetText, List<String> hosts) {
+        if (isScanning) return;
+        isScanning = true;
+        setScanButtonsEnabled(false);
+        scanProgressBar.setVisibility(View.VISIBLE);
+        scanStatusText.setText("正在搜索网段 " + subnetText + "（" + hosts.size() + " 个地址）...");
+        deviceList.clear();
+        adapter.setDevices(deviceList);
+        deviceCountText.setText("0 个设备");
+        emptyView.setVisibility(View.GONE);
+        recyclerView.setVisibility(View.VISIBLE);
+
+        final long startTime = System.currentTimeMillis();
+        executorService.execute(() -> {
+            try {
+                java.util.Set<String> seen = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+                java.util.Set<String> seenIps = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+                sendUnicastSadpProbes(hosts, seen, seenIps);
+                probeSubnetIsapi(hosts, seen, seenIps);
+
+                final long cost = System.currentTimeMillis() - startTime;
+                mainHandler.post(() -> {
+                    int count = adapter.getItemCount();
+                    deviceCountText.setText(count + " 个设备");
+                    if (count == 0) {
+                        scanStatusText.setText("网段 " + subnetText + " 内未发现海康设备（"
+                                + (cost / 1000) + " 秒）");
+                        emptyView.setVisibility(View.VISIBLE);
+                        recyclerView.setVisibility(View.GONE);
+                    } else {
+                        scanStatusText.setText("网段 " + subnetText + " 发现 " + count
+                                + " 个海康设备（" + (cost / 1000) + " 秒）");
+                        emptyView.setVisibility(View.GONE);
+                        recyclerView.setVisibility(View.VISIBLE);
+                        Toast.makeText(SadpActivity.this,
+                                "发现 " + count + " 个设备", Toast.LENGTH_SHORT).show();
+                    }
+                    scanProgressBar.setVisibility(View.GONE);
+                    setScanButtonsEnabled(true);
+                    isScanning = false;
+                });
+            } catch (Exception e) {
+                Log.e(TAG, "SADP网段搜索异常: " + e.getMessage(), e);
+                mainHandler.post(() -> {
+                    scanStatusText.setText("网段搜索失败: " + e.getMessage());
+                    scanProgressBar.setVisibility(View.GONE);
+                    setScanButtonsEnabled(true);
+                    isScanning = false;
+                    Toast.makeText(SadpActivity.this, "网段搜索失败: " + e.getMessage(),
+                            Toast.LENGTH_SHORT).show();
+                });
+            }
+        });
+    }
+
+    /** 给网段内每个地址单播发 SADP Probe（UDP 37020）并收集应答 */
+    private void sendUnicastSadpProbes(List<String> hosts, java.util.Set<String> seen,
+                                       java.util.Set<String> seenIps) {
+        DatagramSocket socket = null;
+        try {
+            String xmlMessage = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n" +
+                    "<Probe>\r\n" +
+                    "<Uuid>" + java.util.UUID.randomUUID().toString() + "</Uuid>\r\n" +
+                    "<Types>inquiry</Types>\r\n" +
+                    "</Probe>";
+            final byte[] probeData = xmlMessage.getBytes(StandardCharsets.UTF_8);
+            socket = new DatagramSocket();
+            socket.setSoTimeout(300);
+            for (String host : hosts) {
+                try {
+                    socket.send(new DatagramPacket(probeData, probeData.length,
+                            InetAddress.getByName(host), 37020));
+                } catch (Exception ignored) {
+                }
+            }
+            byte[] buffer = new byte[8192];
+            long deadline = System.currentTimeMillis() + 2500;
+            while (System.currentTimeMillis() < deadline) {
+                DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+                try {
+                    socket.receive(packet);
+                } catch (java.net.SocketTimeoutException e) {
+                    continue;
+                }
+                if (!(packet.getAddress() instanceof java.net.Inet4Address)) continue;
+                String senderIp = packet.getAddress().getHostAddress();
+                String responseStr = new String(packet.getData(), 0, packet.getLength(),
+                        StandardCharsets.UTF_8);
+                SadpDevice device = parseSadpResponse(responseStr, senderIp, seen);
+                if (device == null) continue;
+                seenIps.add(senderIp);
+                publishSubnetDevice(device);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "SADP单播探测失败: " + e.getMessage());
+        } finally {
+            if (socket != null) socket.close();
+        }
+    }
+
+    /** 对网段内地址做 HTTP ISAPI 探测（GET /ISAPI/System/deviceInfo） */
+    private void probeSubnetIsapi(List<String> hosts, java.util.Set<String> seen,
+                                  java.util.Set<String> seenIps) {
+        int threads = Math.min(32, Math.max(4, hosts.size()));
+        java.util.concurrent.ExecutorService pool = Executors.newFixedThreadPool(threads);
+        final java.util.concurrent.CountDownLatch latch =
+                new java.util.concurrent.CountDownLatch(hosts.size());
+        final OkHttpClient probeClient = new OkHttpClient.Builder()
+                .connectTimeout(400, TimeUnit.MILLISECONDS)
+                .readTimeout(900, TimeUnit.MILLISECONDS)
+                .callTimeout(1600, TimeUnit.MILLISECONDS)
+                .build();
+        for (String host : hosts) {
+            pool.execute(() -> {
+                try {
+                    if (seenIps.contains(host)) return;
+                    for (int port : SADP_SUBNET_HTTP_PORTS) {
+                        if (seenIps.contains(host)) return;
+                        try {
+                            String url = "http://" + host + (port == 80 ? "" : ":" + port)
+                                    + "/ISAPI/System/deviceInfo";
+                            Request request = new Request.Builder().url(url).get().build();
+                            try (Response response = probeClient.newCall(request).execute()) {
+                                int code = response.code();
+                                String body = response.body() != null ? response.body().string() : "";
+                                boolean isIsapi = code == 200 && body.contains("DeviceInfo");
+                                boolean needAuth = false;
+                                if (!isIsapi && code == 401) {
+                                    for (String header : response.headers("WWW-Authenticate")) {
+                                        if (header != null && header.contains("Digest")) {
+                                            needAuth = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (!isIsapi && !needAuth) continue;
+
+                                SadpDevice device = new SadpDevice();
+                                device.setIpAddress(host);
+                                device.setPort(port);
+                                device.setOnline(true);
+                                if (isIsapi) {
+                                    parseIsapiDeviceInfo(body, device);
+                                } else {
+                                    device.setModel("ISAPI 设备（需认证）");
+                                }
+                                String serial = device.getSerialNumber();
+                                if (serial != null && !serial.isEmpty()) {
+                                    if (!seen.add(serial)) return;
+                                } else {
+                                    if (!seen.add("isapi:" + host + ":" + port)) return;
+                                }
+                                if (!seenIps.add(host)) return;
+                                publishSubnetDevice(device);
+                                return;
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                } finally {
+                    latch.countDown();
+                }
+            });
+        }
+        pool.shutdown();
+        try {
+            latch.await(60, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        pool.shutdownNow();
+    }
+
+    /** 把网段搜索发现的设备实时加到列表（主线程） */
+    private void publishSubnetDevice(SadpDevice device) {
+        mainHandler.post(() -> {
+            if (isDestroyed() || isFinishing()) return;
+            adapter.addDevice(device);
+            deviceCountText.setText(adapter.getItemCount() + " 个设备");
+        });
+    }
+
+    /** 解析 ISAPI /ISAPI/System/deviceInfo 响应，补全型号/序列号/MAC/固件 */
+    private void parseIsapiDeviceInfo(String xml, SadpDevice device) {
+        try {
+            javax.xml.parsers.DocumentBuilderFactory factory =
+                    javax.xml.parsers.DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(true);
+            org.w3c.dom.Document doc = factory.newDocumentBuilder().parse(
+                    new org.xml.sax.InputSource(new java.io.StringReader(xml)));
+            String model = firstXmlText(doc, "model");
+            if (model.isEmpty()) model = firstXmlText(doc, "deviceName");
+            if (!model.isEmpty()) device.setModel(model);
+            String serial = firstXmlText(doc, "serialNumber");
+            if (serial.isEmpty()) serial = firstXmlText(doc, "deviceID");
+            if (!serial.isEmpty()) device.setSerialNumber(serial);
+            String mac = firstXmlText(doc, "macAddress");
+            if (!mac.isEmpty()) device.setMacAddress(mac);
+            String firmware = firstXmlText(doc, "firmwareVersion");
+            if (!firmware.isEmpty()) device.setFirmwareVersion(firmware);
+            String mask = firstXmlText(doc, "subnetMask");
+            if (!mask.isEmpty()) device.setSubnetMask(mask);
+        } catch (Exception e) {
+            Log.w(TAG, "解析ISAPI设备信息失败: " + e.getMessage());
+        }
+    }
+
+    private String firstXmlText(org.w3c.dom.Document doc, String localName) {
+        org.w3c.dom.NodeList list = doc.getElementsByTagNameNS("*", localName);
+        if (list.getLength() == 0) return "";
+        String text = list.item(0).getTextContent();
+        return text == null ? "" : text.trim();
+    }
+
     /**
      * 开始扫描SADP设备
      *
@@ -331,7 +739,7 @@ public class SadpActivity extends AppCompatActivity {
         if (isScanning) return;
 
         isScanning = true;
-        scanButton.setEnabled(false);
+        setScanButtonsEnabled(false);
         scanProgressBar.setVisibility(View.VISIBLE);
         scanStatusText.setText("正在扫描局域网内的海康设备...");
         deviceList.clear();
@@ -396,7 +804,7 @@ public class SadpActivity extends AppCompatActivity {
                                 "发现 " + finalCount + " 个设备", Toast.LENGTH_SHORT).show();
                     }
                     scanProgressBar.setVisibility(View.GONE);
-                    scanButton.setEnabled(true);
+                    setScanButtonsEnabled(true);
                     isScanning = false;
                 });
 
@@ -405,7 +813,7 @@ public class SadpActivity extends AppCompatActivity {
                 mainHandler.post(() -> {
                     scanStatusText.setText("扫描失败: " + e.getMessage());
                     scanProgressBar.setVisibility(View.GONE);
-                    scanButton.setEnabled(true);
+                    setScanButtonsEnabled(true);
                     isScanning = false;
                     Toast.makeText(SadpActivity.this, "扫描失败: " + e.getMessage(), Toast.LENGTH_SHORT).show();
                 });
@@ -472,45 +880,10 @@ public class SadpActivity extends AppCompatActivity {
                 }
                 String senderIp = receivePacket.getAddress().getHostAddress();
 
-                // 检查是否是SADP响应（包含DeviceSN）；不再限制私有 IP，
-                // 未配置的设备可能是任意网段 / 169.254.x.x
-                if (!responseStr.contains("DeviceSN") && !responseStr.contains("<ProbeMatch>")) {
+                SadpDevice device = parseSadpResponse(responseStr, senderIp, seenSerialNumbers);
+                if (device == null) {
                     continue;
                 }
-
-                String serialNumber = extractXmlValue(responseStr, "DeviceSN");
-                if (serialNumber == null || serialNumber.isEmpty()) {
-                    continue;
-                }
-                if (!seenSerialNumbers.add(serialNumber)) {
-                    continue;
-                }
-
-                SadpDevice device = new SadpDevice();
-                device.setSerialNumber(serialNumber);
-                device.setIpAddress(senderIp);
-                // 海康 SADP 标准字段：DeviceModel / DeviceDescription、MAC、HttpPort、
-                // IPv4SubnetMask、IPv4Gateway、DeviceFirmwareVersion
-                String model = extractXmlValue(responseStr, "DeviceModel");
-                if (model.isEmpty()) model = extractXmlValue(responseStr, "DeviceDescription");
-                device.setModel(model);
-                String mac = extractXmlValue(responseStr, "MAC");
-                if (mac.isEmpty()) mac = extractXmlValue(responseStr, "MacAddress");
-                device.setMacAddress(mac);
-                device.setSubnetMask(extractXmlValue(responseStr, "IPv4SubnetMask"));
-                device.setGateway(extractXmlValue(responseStr, "IPv4Gateway"));
-                String firmware = extractXmlValue(responseStr, "DeviceFirmwareVersion");
-                if (firmware.isEmpty()) firmware = extractXmlValue(responseStr, "SoftwareVersion");
-                device.setFirmwareVersion(firmware);
-
-                String portStr = extractXmlValue(responseStr, "HttpPort");
-                if (portStr.isEmpty()) portStr = extractXmlValue(responseStr, "DevicePort");
-                try {
-                    device.setPort(Integer.parseInt(portStr));
-                } catch (NumberFormatException e) {
-                    device.setPort(80);
-                }
-                device.setOnline(true);
                 foundDevices.add(device);
 
                 mainHandler.post(() -> {
@@ -518,7 +891,7 @@ public class SadpActivity extends AppCompatActivity {
                     deviceCountText.setText(adapter.getItemCount() + " 个设备");
                 });
 
-                Log.d(TAG, "发现设备: IP=" + senderIp + ", 序列号=" + serialNumber
+                Log.d(TAG, "发现设备: IP=" + senderIp + ", 序列号=" + device.getSerialNumber()
                         + ", 网络=" + (lan == null ? "默认" : lan.getLabel()));
             }
         } catch (Exception e) {
