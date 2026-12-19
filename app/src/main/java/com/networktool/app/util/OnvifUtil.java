@@ -1380,7 +1380,10 @@ public class OnvifUtil {
                 cfg.frameRateLimit = firstInt(node, "FrameRateLimit", 25);
                 cfg.encodingInterval = firstInt(node, "EncodingInterval", 1);
                 cfg.bitrateLimit = firstInt(node, "BitrateLimit", 0);
-                cfg.govLength = firstInt(node, "GovLength", 40);
+                // 有的设备（如 ONVIF_ICAMERA MCF40）会带一个 MPEG4 占位段（GovLength=0）排在
+                // H264/H265 前面，直接取第一个 GovLength 会拿到 0；优先从编码段里取
+                int gov = codecGovLength(node);
+                cfg.govLength = gov > 0 ? gov : firstInt(node, "GovLength", 40);
                 cfg.h264Profile = firstText(node, "H264Profile");
                 if (cfg.h264Profile.isEmpty()) cfg.h264Profile = firstText(node, "H265Profile");
                 cfg.multicastAddress = firstText(node, "IPv4Address");
@@ -1412,6 +1415,18 @@ public class OnvifUtil {
         } catch (Exception e) {
             return def;
         }
+    }
+
+    /** 从 H264 / H265 子元素里取 GovLength（避开 MPEG4 段里的同名占位元素） */
+    private static int codecGovLength(org.w3c.dom.Element encoderConfig) {
+        for (String codec : new String[]{"H264", "H265"}) {
+            NodeList nodes = encoderConfig.getElementsByTagNameNS("*", codec);
+            if (nodes.getLength() > 0) {
+                int gov = firstInt(nodes.item(0), "GovLength", 0);
+                if (gov > 0) return gov;
+            }
+        }
+        return 0;
     }
 
     /** 用完整字段提交视频编码配置（只改调用方设置过的字段，其余按当前配置原样发送） */

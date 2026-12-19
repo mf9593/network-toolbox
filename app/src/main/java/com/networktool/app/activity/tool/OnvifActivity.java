@@ -133,8 +133,9 @@ public class OnvifActivity extends AppCompatActivity {
     private LinearLayout emptyView;
     private Button scanButton;
     private Button addManualButton;
-    private Button subnetScanButton;
+    private Button subnetSearchButton;
     private Button clearButton;
+    private EditText subnetInput;
     private ProgressBar scanProgressBar;
     private TextView scanStatusText;
     private TextView deviceCountText;
@@ -277,7 +278,7 @@ public class OnvifActivity extends AppCompatActivity {
         // 次要操作按钮（扫描 / 手动添加 / 停止）统一 tonal 样式：淡主题底 + 主题色文字，
         // 背景色跟 ThemeManager 动态主题色；播放是主操作用 primary 实心。
         // TonalButton 的 XML 默认背景取静态 colorSecondaryContainer，不跟动态主题色，需在此重刷。
-        for (int id : new int[]{R.id.scanButton, R.id.subnetScanButton,
+        for (int id : new int[]{R.id.scanButton, R.id.subnetSearchButton,
                 R.id.addManualButton, R.id.rtspStopButton}) {
             View button = findViewById(id);
             if (!(button instanceof com.google.android.material.button.MaterialButton)) continue;
@@ -289,8 +290,51 @@ public class OnvifActivity extends AppCompatActivity {
         }
         scanButton = findViewById(R.id.scanButton);
         addManualButton = findViewById(R.id.addManualButton);
-        subnetScanButton = findViewById(R.id.subnetScanButton);
         clearButton = findViewById(R.id.clearButton);
+        // 网段搜索卡片：独立卡片（输入框 + 搜索按钮 + 说明）
+        View subnetCard = findViewById(R.id.subnetSearchCard);
+        if (subnetCard instanceof com.google.android.material.card.MaterialCardView) {
+            ThemeManager.setupResultCard(
+                    (com.google.android.material.card.MaterialCardView) subnetCard, this);
+        }
+        subnetInput = findViewById(R.id.subnetSearchCard) != null ? findViewById(R.id.subnetInput) : null;
+        subnetSearchButton = findViewById(R.id.subnetSearchCard) != null ? findViewById(R.id.subnetSearchButton) : null;
+        View subnetIcon = findViewById(R.id.subnetSearchIcon);
+        if (subnetIcon instanceof ImageView) {
+            ((ImageView) subnetIcon).setImageTintList(
+                    android.content.res.ColorStateList.valueOf(
+                            ThemeManager.getAccessibleThemeColor(this)));
+        }
+        View subnetInputLayout = findViewById(R.id.subnetInputLayout);
+        if (subnetInputLayout instanceof com.google.android.material.textfield.TextInputLayout) {
+            ThemeManager.applyInputTheme(
+                    (com.google.android.material.textfield.TextInputLayout) subnetInputLayout, this);
+        }
+        View subnetHint = findViewById(R.id.subnetHint);
+        if (subnetHint instanceof TextView) {
+            ((TextView) subnetHint).setTextColor(
+                    ThemeManager.getOnSurfaceVariantColor(this));
+        }
+        if (subnetInput != null) {
+            // 预填当前局域网 /24 网段
+            try {
+                String local = NetworkUtils.getLanLocalIpv4Address(this);
+                if (local != null && !local.isEmpty()) {
+                    String prefix = NetworkUtils.subnetPrefix24(local);
+                    if (prefix != null && !prefix.isEmpty()) {
+                        subnetInput.setText(prefix + "0/24");
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            subnetInput.setOnEditorActionListener((v, actionId, event) -> {
+                startSubnetScanFromCard();
+                return true;
+            });
+        }
+        if (subnetSearchButton != null) {
+            subnetSearchButton.setOnClickListener(v -> startSubnetScanFromCard());
+        }
         // 清空是次要破坏性操作，用 TextButton（透明底 + 主题色文字）。
         // Material3 TextButton 的文字色取 XML 静态 colorPrimary，不跟 ThemeManager 动态主题色，
         // 所以这里在代码里显式按当前主题色重刷，换主题色才会跟着变。
@@ -300,7 +344,6 @@ public class OnvifActivity extends AppCompatActivity {
         deviceCountText = findViewById(R.id.deviceCountText);
 
         scanButton.setOnClickListener(v -> startScan());
-        subnetScanButton.setOnClickListener(v -> showSubnetScanDialog());
         addManualButton.setOnClickListener(v -> showAddManualDialog());
         clearButton.setOnClickListener(v -> clearDevices());
         
@@ -488,7 +531,7 @@ public class OnvifActivity extends AppCompatActivity {
 
         isScanning = true;
         scanButton.setEnabled(false);
-        if (subnetScanButton != null) subnetScanButton.setEnabled(false);
+        if (subnetSearchButton != null) subnetSearchButton.setEnabled(false);
         scanProgressBar.setVisibility(View.VISIBLE);
         scanStatusText.setText("正在扫描局域网内的 Onvif 设备（约 "
                 + (OnvifUtil.DEFAULT_DISCOVERY_TIMEOUT_MS / 1000) + " 秒）...");
@@ -552,7 +595,7 @@ public class OnvifActivity extends AppCompatActivity {
 
                     scanProgressBar.setVisibility(View.GONE);
                     scanButton.setEnabled(true);
-                    if (subnetScanButton != null) subnetScanButton.setEnabled(true);
+                    if (subnetSearchButton != null) subnetSearchButton.setEnabled(true);
                     isScanning = false;
                 });
             } catch (Exception e) {
@@ -561,7 +604,7 @@ public class OnvifActivity extends AppCompatActivity {
                     scanStatusText.setText("扫描失败: " + e.getMessage());
                     scanProgressBar.setVisibility(View.GONE);
                     scanButton.setEnabled(true);
-                    if (subnetScanButton != null) subnetScanButton.setEnabled(true);
+                    if (subnetSearchButton != null) subnetSearchButton.setEnabled(true);
                     isScanning = false;
                     Toast.makeText(OnvifActivity.this, "扫描失败: " + e.getMessage(), Toast.LENGTH_SHORT).show();
                 });
@@ -579,48 +622,27 @@ public class OnvifActivity extends AppCompatActivity {
         mainHandler.post(action);
     }
 
-    /**
-     * 网段搜索：输入网段后按 HTTP 探测该网段内的 ONVIF 设备。
-     *
-     * <p>与「扫描设备」的 WS-Discovery 组播不同，网段搜索逐个地址请求
-     * /onvif/device_service，可以跨网段/组播不通时使用。</p>
-     */
-    private void showSubnetScanDialog() {
-        View dialogView = LayoutInflater.from(this)
-                .inflate(R.layout.dialog_onvif_subnet_scan, null);
-        com.google.android.material.textfield.TextInputLayout inputLayout =
-                dialogView.findViewById(R.id.subnetInputLayout);
-        EditText subnetInput = dialogView.findViewById(R.id.subnetInput);
-        ThemeManager.applyInputTheme(inputLayout, this);
-
-        // 预填当前局域网 /24 网段
+    /** 从网段搜索卡片的输入框读取网段并开始搜索 */
+    private void startSubnetScanFromCard() {
+        if (subnetInput == null) return;
+        String text = subnetInput.getText() == null ? "" : subnetInput.getText().toString().trim();
+        List<String> hosts = OnvifUtil.parseSubnetHosts(text);
+        if (hosts.isEmpty()) {
+            Toast.makeText(this, "网段格式不正确，例如 192.168.2.0/24 或 192.168.2",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        // 收起键盘，避免挡住扫描结果
         try {
-            String local = NetworkUtils.getLanLocalIpv4Address(this);
-            if (local != null && !local.isEmpty()) {
-                String prefix = NetworkUtils.subnetPrefix24(local);
-                if (prefix != null && !prefix.isEmpty()) {
-                    subnetInput.setText(prefix + "0/24");
-                }
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null && subnetInput.getWindowToken() != null) {
+                imm.hideSoftInputFromWindow(subnetInput.getWindowToken(), 0);
             }
+            subnetInput.clearFocus();
         } catch (Exception ignored) {
         }
-
-        new com.networktool.app.util.ThemedAlertDialogBuilder(this)
-                .setTitle("网段搜索 ONVIF 设备")
-                .setView(dialogView)
-                .setPositiveButton("开始搜索", (dialog, which) -> {
-                    String text = subnetInput.getText() == null
-                            ? "" : subnetInput.getText().toString().trim();
-                    List<String> hosts = OnvifUtil.parseSubnetHosts(text);
-                    if (hosts.isEmpty()) {
-                        Toast.makeText(this, "网段格式不正确，例如 192.168.2.0/24 或 192.168.2",
-                                Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    startSubnetScan(text, hosts.size());
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        startSubnetScan(text, hosts.size());
     }
 
     /** 按指定网段搜索 ONVIF 设备（HTTP 探测，可跨网段） */
@@ -632,7 +654,7 @@ public class OnvifActivity extends AppCompatActivity {
 
         isScanning = true;
         scanButton.setEnabled(false);
-        if (subnetScanButton != null) subnetScanButton.setEnabled(false);
+        if (subnetSearchButton != null) subnetSearchButton.setEnabled(false);
         scanProgressBar.setVisibility(View.VISIBLE);
         scanStatusText.setText("正在搜索网段 " + subnetText + "（" + hostCount + " 个地址）...");
 
@@ -691,7 +713,7 @@ public class OnvifActivity extends AppCompatActivity {
 
                     scanProgressBar.setVisibility(View.GONE);
                     scanButton.setEnabled(true);
-                    if (subnetScanButton != null) subnetScanButton.setEnabled(true);
+                    if (subnetSearchButton != null) subnetSearchButton.setEnabled(true);
                     isScanning = false;
                 });
             } catch (Exception e) {
@@ -700,7 +722,7 @@ public class OnvifActivity extends AppCompatActivity {
                     scanStatusText.setText("网段搜索失败: " + e.getMessage());
                     scanProgressBar.setVisibility(View.GONE);
                     scanButton.setEnabled(true);
-                    if (subnetScanButton != null) subnetScanButton.setEnabled(true);
+                    if (subnetSearchButton != null) subnetSearchButton.setEnabled(true);
                     isScanning = false;
                     Toast.makeText(OnvifActivity.this, "网段搜索失败: " + e.getMessage(),
                             Toast.LENGTH_SHORT).show();
@@ -2498,7 +2520,9 @@ public class OnvifActivity extends AppCompatActivity {
                         info.frameRate = xmlInt(vec, "FrameRateLimit", 0);
                         info.encodingInterval = xmlInt(vec, "EncodingInterval", 1);
                         info.bitrate = xmlInt(vec, "BitrateLimit", 0);
-                        info.govLength = xmlInt(vec, "GovLength", 0);
+                        // 优先从 H264/H265 段取 GovLength（部分设备带 MPEG4 占位段 GovLength=0 在前）
+                        int nestedGov = codecGovLength(vec);
+                        info.govLength = nestedGov > 0 ? nestedGov : xmlInt(vec, "GovLength", 0);
                         info.h264Profile = xmlText(vec, "H264Profile");
                         info.sessionTimeout = xmlText(vec, "SessionTimeout");
                         info.multicastAddress = xmlText(vec, "IPv4Address");
@@ -2538,6 +2562,20 @@ public class OnvifActivity extends AppCompatActivity {
         } catch (Exception e) {
             return def;
         }
+    }
+
+    /** 从 H264 / H265 子元素里取 GovLength，避开 MPEG4 占位段里的同名元素 */
+    private int codecGovLength(org.w3c.dom.Node parent) {
+        if (!(parent instanceof org.w3c.dom.Element)) return 0;
+        for (String codec : new String[]{"H264", "H265"}) {
+            org.w3c.dom.NodeList nodes =
+                    ((org.w3c.dom.Element) parent).getElementsByTagNameNS("*", codec);
+            if (nodes.getLength() > 0) {
+                int gov = xmlInt(nodes.item(0), "GovLength", 0);
+                if (gov > 0) return gov;
+            }
+        }
+        return 0;
     }
 
     private org.w3c.dom.Element findElement(org.w3c.dom.Node parent, String localName) {
