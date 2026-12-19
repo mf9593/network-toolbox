@@ -2568,14 +2568,15 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 退出浏览器：关掉整个任务（含叠在上面的设置页等），数据不清 */
+    /** 退出浏览器：只关闭浏览器页面回到打开它的页面，数据不清。
+     *  不能用 finishAffinity()：浏览器和主界面在同一个任务里，会把整个 App 一起退出。 */
     private fun confirmExit() {
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.db_exit_title)
             .setMessage(R.string.db_exit_message)
             .setPositiveButton(R.string.db_exit_ok) { _, _ ->
                 BrowserLog.i(TAG, "退出浏览器")
-                finishAffinity()
+                finish()
             }
             .setNegativeButton(R.string.db_cancel, null)
             .show()

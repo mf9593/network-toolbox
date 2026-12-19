@@ -87,6 +87,13 @@ public class MainActivity extends AppCompatActivity {
                     }, shotDelay);
         }
 
+        // 打开 App 自动检查更新：发现新版本直接弹窗；已是最新或检查失败保持静默，不打扰使用。
+        // 只在首次创建时触发，避免旋转屏幕/主题切换重建 Activity 时重复弹窗。
+        if (savedInstanceState == null) {
+            new android.os.Handler(android.os.Looper.getMainLooper())
+                    .postDelayed(this::autoCheckUpdateOnLaunch, 400);
+        }
+
         // 调试用：不点界面直接触发一次「检查更新」，结果写 logcat
         // adb shell am start -n com.networktool.app/.activity.MainActivity --ez debug_check_update true
         if (com.networktool.app.BuildConfig.DEBUG
@@ -127,6 +134,38 @@ public class MainActivity extends AppCompatActivity {
                     .setNegativeButton("拒绝", null)
                     .show();
         });
+    }
+
+    /** 启动时静默检查更新，有新版本弹窗提示；无更新或失败不打扰用户 */
+    private void autoCheckUpdateOnLaunch() {
+        if (isFinishing() || isDestroyed()) return;
+        if (!com.networktool.app.util.UpdateChecker.isConfigured()) return;
+        com.networktool.app.util.UpdateChecker.check(this,
+                new com.networktool.app.util.UpdateChecker.Callback() {
+                    @Override
+                    public void onResult(com.networktool.app.util.UpdateChecker.UpdateInfo info) {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (!info.newer) return;
+                        String notes = info.notes == null ? "" : info.notes.trim();
+                        if (notes.length() > 1200) notes = notes.substring(0, 1200) + "…";
+                        String message = "当前版本：" + com.networktool.app.BuildConfig.VERSION_NAME
+                                + "\n最新版本：" + info.version
+                                + (notes.isEmpty() ? "" : "\n\n" + notes);
+                        new com.networktool.app.util.ThemedAlertDialogBuilder(MainActivity.this)
+                                .setTitle("发现新版本")
+                                .setMessage(message)
+                                .setPositiveButton("打开发布页", (dialog, which) ->
+                                        com.networktool.app.util.UrlOpenHelper.open(
+                                                MainActivity.this, info.releaseUrl, "最新版本"))
+                                .setNegativeButton("稍后", null)
+                                .show();
+                    }
+
+                    @Override
+                    public void onError(String message) {
+                        android.util.Log.d("UpdateCheck", "启动自动检查失败: " + message);
+                    }
+                });
     }
 
     /**
