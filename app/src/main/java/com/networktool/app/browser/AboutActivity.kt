@@ -10,7 +10,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.net.toUri
 import com.google.android.material.appbar.MaterialToolbar
 
-/** 关于电脑浏览器（二级页面）：应用信息 + 渲染方式 + 更新日志 */
+/** 关于电脑浏览器（二级页面）：应用信息 + 渲染方式 + 开源地址按钮 */
 class AboutActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,12 +50,9 @@ class AboutActivity : AppCompatActivity() {
             prefs.desktopWidth,
             prefs.resolutionHeight
         )
-        findViewById<TextView>(R.id.about_open_source).apply {
-            text = getString(R.string.db_about_open_source, OPEN_SOURCE_URL)
-            setOnClickListener { openUrl() }
-        }
-        findViewById<TextView>(R.id.about_changelog).text =
-            getString(R.string.db_changelog_text).replace("{{VERSION}}", com.networktool.app.BuildConfig.VERSION_NAME)
+        // 开源地址只放按钮，不显示地址文本；点击用内置浏览器打开 Gitee 仓库
+        findViewById<com.google.android.material.button.MaterialButton>(R.id.about_open_source)
+            .setOnClickListener { openUrl() }
 
         BrowserLog.i(TAG, "打开关于 ${com.networktool.app.BuildConfig.VERSION_NAME} WebView=$webViewVersion")
     }

@@ -301,8 +301,8 @@ class SettingsActivity : AppCompatActivity() {
         linkItem(R.string.db_setting_about, getString(R.string.db_setting_about_sum)) {
             startActivity(Intent(this, AboutActivity::class.java))
         }
-        // 开源地址：用内置浏览器打开电脑浏览器项目的 Gitee 仓库
-        linkItem(R.string.db_setting_open_source, OPEN_SOURCE_URL) {
+        // 开源地址：只提供入口点击跳转，不显示地址文本
+        linkItem(R.string.db_setting_open_source, "") {
             openUrl(OPEN_SOURCE_URL)
         }
         linkItem(R.string.db_log_title, getString(R.string.db_setting_log_sum)) {
