@@ -456,11 +456,6 @@
             android:parentActivityName="com.networktool.app.browser.SettingsActivity"
             android:theme="@style/Theme.DesktopBrowser" />
 
-        <service
-            android:name="com.networktool.app.browser.UpdateDownloadService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-
     </application>
 
 </manifest>

@@ -111,59 +111,9 @@
     <string name="db_setting_test_page">内置测试页</string>
     <string name="db_setting_test_page_sum">横向 / 竖向滚动、主题、交互与 UI 自检</string>
     <string name="db_setting_about">关于电脑浏览器</string>
-    <string name="db_setting_about_sum">版本、内核、渲染方式与更新日志</string>
-    <string name="db_setting_update">检查更新</string>
-    <string name="db_setting_update_sum">当前 %1$s · 从 Gitee 发行版检查并下载更新</string>
-    <string name="db_update_new_version">新版本</string>
-    <string name="db_update_checking_title">检查更新</string>
-    <string name="db_update_checking_message">正在从 Gitee 检查最新发行版…</string>
-    <string name="db_update_up_to_date_title">已是最新版本</string>
-    <string name="db_update_up_to_date_message">当前版本 %1$s 已是最新，Gitee 上没有更新的发行版。</string>
-    <string name="db_update_no_release_title">暂无可用更新</string>
-    <string name="db_update_no_release_message">Gitee 仓库还没有发布版本。发布新版本后，这里会自动检测到并提示下载。</string>
-    <string name="db_update_check_failed_title">检查更新失败</string>
-    <string name="db_update_check_failed_message">无法获取 Gitee 发行版信息：%1$s
-
-可以打开发布页手动查看。</string>
-    <string name="db_update_available_title">发现新版本 %1$s</string>
-    <string name="db_update_available_message">当前版本 %2$s → 新版本 %1$s
-
-%3$s</string>
-    <string name="db_update_available_message_code">当前版本 %3$s → 新版本 %1$s（versionCode %2$d）
-
-%4$s</string>
-    <string name="db_update_no_notes">（该版本没有填写更新说明）</string>
-    <string name="db_update_download">下载更新</string>
-    <string name="db_update_open_releases">打开发布页</string>
-    <string name="db_update_later">稍后</string>
-    <string name="db_update_ok">知道了</string>
-    <string name="db_update_download_started">已开始下载更新，完成后会提示安装</string>
-    <string name="db_update_still_downloading">更新正在下载，请稍候</string>
-    <string name="db_update_summary_downloading">正在下载更新 %1$s…</string>
-    <string name="db_update_summary_ready">更新 %1$s 已下载，点按安装</string>
-    <string name="db_update_download_failed_title">下载更新失败</string>
-    <string name="db_update_download_failed">下载失败：%1$s</string>
-    <string name="db_update_download_start_failed">无法开始下载：%1$s</string>
-    <string name="db_update_file_missing">更新文件不存在，请重新检查更新</string>
-    <string name="db_update_install_title">更新已下载：%1$s</string>
-    <string name="db_update_install_message">点「立即安装」调起系统安装器。
-如果系统提示「未知来源」，请允许本应用安装未知应用后再返回。
-
-安装完成后书签、历史与设置会保留。</string>
-    <string name="db_update_install_now">立即安装</string>
-    <string name="db_update_install_permission_title">需要允许安装未知应用</string>
-    <string name="db_update_install_permission_message">系统会打开本应用的「安装未知应用」开关，请打开后返回设置页再点「立即安装」。</string>
-    <string name="db_update_go_settings">去设置</string>
-    <string name="db_update_install_failed_title">无法安装更新</string>
-    <string name="db_update_installer_open_failed">无法启动安装器：%1$s</string>
-    <string name="db_update_notif_channel_download">更新下载</string>
-    <string name="db_update_notif_channel_ready">更新安装</string>
-    <string name="db_update_notif_downloading_title">正在下载电脑浏览器 %1$s</string>
-    <string name="db_update_notif_downloading_text">已下载 %1$d%%</string>
-    <string name="db_update_notif_downloading_unknown">正在下载更新…</string>
-    <string name="db_update_notif_ready_title">电脑浏览器 %1$s 已下载</string>
-    <string name="db_update_notif_ready_text">点按安装更新</string>
-    <string name="db_update_notif_failed_title">更新下载失败</string>
+    <string name="db_setting_about_sum">版本、内核、渲染方式、开源地址与更新日志</string>
+    <string name="db_setting_open_source">开源地址</string>
+    <string name="db_about_open_source">开源地址：%1$s（点击打开）</string>
     <string name="db_about_section_app">应用信息</string>
     <string name="db_about_section_render">渲染方式</string>
     <string name="db_about_section_changelog">更新日志</string>

@@ -94,6 +94,19 @@
                         android:layout_marginTop="4dp"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="14sp" />
+
+                    <!-- 开源地址：点击用内置浏览器打开 Gitee 仓库 -->
+                    <TextView
+                        android:id="@+id/about_open_source"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:paddingVertical="2dp"
+                        android:textColor="?attr/colorPrimary"
+                        android:textSize="14sp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

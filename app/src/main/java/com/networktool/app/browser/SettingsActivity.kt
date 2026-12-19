@@ -4,15 +4,9 @@ import com.networktool.app.R
 import com.networktool.app.adapter.ScanOptionAdapter
 import com.networktool.app.util.OptionSheets
 
-import android.Manifest
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.text.InputType
 import android.view.LayoutInflater
 import android.view.View
@@ -24,15 +18,12 @@ import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
-import java.io.File
 import kotlin.math.roundToInt
 
 /**
@@ -50,44 +41,6 @@ class SettingsActivity : AppCompatActivity() {
     /** 自定义字号弹窗关闭后刷新「网页字体大小」这一行的说明 */
     private var fontRowRefresh: (() -> Unit)? = null
 
-    /** 在线更新状态（检查中 / 弹窗互斥 / 前台服务下载完成广播） */
-    private var updateChecking = false
-    private var updatePromptVisible = false
-    private var updateReceiverRegistered = false
-    private var updateLoadingDialog: AlertDialog? = null
-    private var pendingPermissionInfo: UpdateChecker.UpdateInfo? = null
-    private val updateReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.action) {
-                UpdateDownloadService.ACTION_DONE -> {
-                    val version = intent.getStringExtra(UpdateDownloadService.EXTRA_VERSION)
-                        ?: prefs.pendingUpdateVersion
-                    val path = intent.getStringExtra(UpdateDownloadService.EXTRA_FILE)
-                        ?: prefs.pendingUpdateFile
-                    build()
-                    val file = path.takeIf { it.isNotBlank() }?.let { File(it) }
-                    if (file != null && file.exists()) {
-                        showInstallDialog(
-                            version.ifBlank { getString(R.string.db_update_new_version) },
-                            file
-                        )
-                    } else {
-                        toast(R.string.db_update_file_missing)
-                    }
-                }
-                UpdateDownloadService.ACTION_FAILED -> {
-                    val error = intent.getStringExtra(UpdateDownloadService.EXTRA_ERROR)
-                        .orEmpty().ifBlank { "未知错误" }
-                    clearPendingUpdate()
-                    showSimpleUpdateDialog(
-                        getString(R.string.db_update_download_failed_title),
-                        getString(R.string.db_update_download_failed, error)
-                    )
-                }
-            }
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
@@ -96,23 +49,6 @@ class SettingsActivity : AppCompatActivity() {
         container = findViewById(R.id.settings_container)
         inflater = LayoutInflater.from(this)
         build()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (prefs.pendingUpdateId > 0) registerUpdateReceiver()
-    }
-
-    override fun onPause() {
-        super.onPause()
-        unregisterUpdateReceiver()
-    }
-
-    override fun onDestroy() {
-        updateLoadingDialog?.dismiss()
-        updateLoadingDialog = null
-        unregisterUpdateReceiver()
-        super.onDestroy()
     }
 
     private fun build() {
@@ -365,281 +301,21 @@ class SettingsActivity : AppCompatActivity() {
         linkItem(R.string.db_setting_about, getString(R.string.db_setting_about_sum)) {
             startActivity(Intent(this, AboutActivity::class.java))
         }
+        // 开源地址：用内置浏览器打开电脑浏览器项目的 Gitee 仓库
+        linkItem(R.string.db_setting_open_source, OPEN_SOURCE_URL) {
+            openUrl(OPEN_SOURCE_URL)
+        }
         linkItem(R.string.db_log_title, getString(R.string.db_setting_log_sum)) {
             startActivity(Intent(this, LogActivity::class.java))
         }
     }
 
-    // ---------- 在线更新（Gitee 发行版） ----------
-
-    private fun updateSummary(): String {
-        val version = prefs.pendingUpdateVersion.ifBlank { getString(R.string.db_update_new_version) }
-        if (prefs.pendingUpdateId > 0) {
-            return getString(R.string.db_update_summary_downloading, version)
-        }
-        val file = prefs.pendingUpdateFile.takeIf { it.isNotBlank() }?.let { File(it) }
-        if (file != null && file.exists() && prefs.pendingUpdateVersion.isNotBlank()) {
-            return getString(R.string.db_update_summary_ready, prefs.pendingUpdateVersion)
-        }
-        return getString(R.string.db_setting_update_sum, com.networktool.app.BuildConfig.VERSION_NAME)
-    }
-
-    private fun onUpdateEntryClick() {
-        if (prefs.pendingUpdateId > 0) {
-            toast(R.string.db_update_still_downloading)
-            registerUpdateReceiver()
-            return
-        }
-        val file = prefs.pendingUpdateFile.takeIf { it.isNotBlank() }?.let { File(it) }
-        if (file != null && file.exists() && prefs.pendingUpdateVersion.isNotBlank()) {
-            showInstallDialog(prefs.pendingUpdateVersion, file)
-            return
-        }
-        checkForUpdates()
-    }
-
-    private fun registerUpdateReceiver() {
-        if (updateReceiverRegistered) return
-        val filter = IntentFilter().apply {
-            addAction(UpdateDownloadService.ACTION_DONE)
-            addAction(UpdateDownloadService.ACTION_FAILED)
-        }
-        ContextCompat.registerReceiver(
-            this,
-            updateReceiver,
-            filter,
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
-        updateReceiverRegistered = true
-    }
-
-    private fun unregisterUpdateReceiver() {
-        if (!updateReceiverRegistered) return
-        runCatching { unregisterReceiver(updateReceiver) }
-        updateReceiverRegistered = false
-    }
-
-    private fun clearPendingUpdate() {
-        prefs.pendingUpdateId = -1L
-        prefs.pendingUpdateVersion = ""
-        prefs.pendingUpdateFile = ""
-        if (::container.isInitialized) build()
-    }
-
-    private fun checkForUpdates() {
-        if (updateChecking) return
-        updateChecking = true
-        BrowserLog.i(TAG, "检查更新：当前 ${com.networktool.app.BuildConfig.VERSION_NAME}(${com.networktool.app.BuildConfig.VERSION_CODE})")
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.db_update_checking_title)
-            .setMessage(R.string.db_update_checking_message)
-            .setCancelable(false)
-            .create()
-        updateLoadingDialog = dialog
-        dialog.show()
-        UpdateChecker.check(this) { result ->
-            updateChecking = false
-            updateLoadingDialog?.dismiss()
-            updateLoadingDialog = null
-            if (isFinishing || isDestroyed) return@check
-            when (result) {
-                is UpdateChecker.CheckResult.Available -> showUpdateAvailableDialog(result.info)
-                is UpdateChecker.CheckResult.UpToDate -> showSimpleUpdateDialog(
-                    getString(R.string.db_update_up_to_date_title),
-                    getString(R.string.db_update_up_to_date_message, com.networktool.app.BuildConfig.VERSION_NAME)
-                )
-                is UpdateChecker.CheckResult.NoRelease -> showSimpleUpdateDialog(
-                    getString(R.string.db_update_no_release_title),
-                    getString(R.string.db_update_no_release_message),
-                    positiveRes = R.string.db_update_open_releases,
-                    onPositive = { openReleasePage() }
-                )
-                is UpdateChecker.CheckResult.Error -> showSimpleUpdateDialog(
-                    getString(R.string.db_update_check_failed_title),
-                    getString(R.string.db_update_check_failed_message, result.message),
-                    positiveRes = R.string.db_update_open_releases,
-                    onPositive = { openReleasePage() }
-                )
-            }
-        }
-    }
-
-    private fun showUpdateAvailableDialog(info: UpdateChecker.UpdateInfo) {
-        if (isFinishing || isDestroyed) return
-        val notes = info.notes.ifBlank { getString(R.string.db_update_no_notes) }
-        val message = if (info.versionCode != null) {
-            getString(
-                R.string.db_update_available_message_code,
-                info.versionName,
-                info.versionCode,
-                com.networktool.app.BuildConfig.VERSION_NAME,
-                notes
-            )
-        } else {
-            getString(
-                R.string.db_update_available_message,
-                info.versionName,
-                com.networktool.app.BuildConfig.VERSION_NAME,
-                notes
-            )
-        }
-        val builder = MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.db_update_available_title, info.versionName))
-            .setMessage(message)
-            .setNegativeButton(R.string.db_update_later, null)
-        if (info.apkUrl != null) {
-            builder.setPositiveButton(R.string.db_update_download) { _, _ -> startUpdateDownload(info) }
-            builder.setNeutralButton(R.string.db_update_open_releases) { _, _ -> openReleasePage() }
-        } else {
-            builder.setPositiveButton(R.string.db_update_open_releases) { _, _ -> openReleasePage() }
-        }
-        builder.show()
-    }
-
-    private fun startUpdateDownload(info: UpdateChecker.UpdateInfo) {
-        // Android 13+ 通知权限：没有也允许下载，只是通知栏不显示；先请求一次，拒绝也继续
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            pendingPermissionInfo = info
-            requestPermissions(
-                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                REQUEST_NOTIFICATION
-            )
-            return
-        }
-        startUpdateService(info)
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_NOTIFICATION) {
-            val info = pendingPermissionInfo
-            pendingPermissionInfo = null
-            if (info != null) startUpdateService(info)
-        }
-    }
-
-    private fun startUpdateService(info: UpdateChecker.UpdateInfo) {
-        val url = info.apkUrl
-        if (url.isNullOrBlank()) {
-            showSimpleUpdateDialog(
-                getString(R.string.db_update_check_failed_title),
-                getString(R.string.db_update_download_start_failed, "该发行版没有 APK 附件")
-            )
-            return
-        }
-        try {
-            val file = UpdateChecker.updateFile(this, info)
-            prefs.pendingUpdateId = 1L
-            prefs.pendingUpdateVersion = info.versionName
-            prefs.pendingUpdateFile = file.absolutePath
-            registerUpdateReceiver()
-            val intent = Intent(this, UpdateDownloadService::class.java).apply {
-                action = UpdateDownloadService.ACTION_START
-                putExtra(UpdateDownloadService.EXTRA_URL, url)
-                putExtra(UpdateDownloadService.EXTRA_VERSION, info.versionName)
-                putExtra(UpdateDownloadService.EXTRA_FILE_NAME, info.apkFileName)
-            }
-            ContextCompat.startForegroundService(this, intent)
-            toast(R.string.db_update_download_started)
-            build()
-        } catch (e: Exception) {
-            BrowserLog.e(TAG, "启动更新下载服务失败", e)
-            clearPendingUpdate()
-            showSimpleUpdateDialog(
-                getString(R.string.db_update_download_failed_title),
-                getString(
-                    R.string.db_update_download_start_failed,
-                    e.message?.takeIf { it.isNotBlank() } ?: "未知错误"
-                )
-            )
-        }
-    }
-
-    private fun showInstallDialog(version: String, file: File) {
-        if (updatePromptVisible || isFinishing || isDestroyed) return
-        updatePromptVisible = true
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.db_update_install_title, version))
-            .setMessage(R.string.db_update_install_message)
-            .setPositiveButton(R.string.db_update_install_now) { _, _ -> installUpdateApk(file) }
-            .setNegativeButton(R.string.db_update_later) { _, _ -> clearPendingUpdate() }
-            .setOnCancelListener { clearPendingUpdate() }
-            .create()
-        dialog.setOnDismissListener { updatePromptVisible = false }
-        dialog.show()
-    }
-
-    private fun installUpdateApk(file: File) {
-        if (!packageManager.canRequestPackageInstalls()) {
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.db_update_install_permission_title)
-                .setMessage(R.string.db_update_install_permission_message)
-                .setPositiveButton(R.string.db_update_go_settings) { _, _ ->
-                    startActivity(
-                        Intent(
-                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                            "package:$packageName".toUri()
-                        )
-                    )
-                }
-                .setNegativeButton(R.string.db_cancel, null)
-                .show()
-            return
-        }
-        try {
-            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, UpdateChecker.APK_MIME)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            // 优先指定系统包安装器，避免弹出「打开方式」让用户再选一次
-            val installer = packageManager.queryIntentActivities(intent, 0)
-                .firstOrNull {
-                    it.activityInfo.packageName.contains("packageinstaller", ignoreCase = true)
-                }
-            if (installer != null) intent.setPackage(installer.activityInfo.packageName)
-            BrowserLog.i(TAG, "启动安装器：${file.name} package=${installer?.activityInfo?.packageName ?: "默认"}")
-            clearPendingUpdate()
-            startActivity(intent)
-        } catch (e: Exception) {
-            BrowserLog.e(TAG, "启动安装器失败", e)
-            showSimpleUpdateDialog(
-                getString(R.string.db_update_install_failed_title),
-                getString(
-                    R.string.db_update_installer_open_failed,
-                    e.message?.takeIf { it.isNotBlank() } ?: "未知错误"
-                )
-            )
-        }
-    }
-
-    private fun showSimpleUpdateDialog(
-        title: String,
-        message: String,
-        positiveRes: Int = R.string.db_update_ok,
-        onPositive: (() -> Unit)? = null
-    ) {
-        if (isFinishing || isDestroyed) return
-        MaterialAlertDialogBuilder(this)
-            .setTitle(title)
-            .setMessage(message)
-            .setPositiveButton(positiveRes) { _, _ -> onPositive?.invoke() }
-            .show()
-    }
-
-    /** 用内置浏览器打开发布页（新标签）：设置页位于主界面之上，用 CLEAR_TOP 回到浏览器 */
-    private fun openReleasePage() {
+    /** 用内置浏览器打开开源地址：CLEAR_TOP 回到已有浏览器实例，新开一个标签页 */
+    private fun openUrl(url: String) {
         startActivity(
             Intent(this, MainActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
-                data = UpdateChecker.RELEASES_PAGE.toUri()
+                data = url.toUri()
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
         )
@@ -1045,7 +721,7 @@ class SettingsActivity : AppCompatActivity() {
         /** 字体大小下拉里的「自定义…」：不是真实百分比，选它弹输入框 */
         private const val FONT_CUSTOM = -1
 
-        /** 在线更新：Android 13+ 通知权限请求码 */
-        private const val REQUEST_NOTIFICATION = 1001
+        /** 电脑浏览器开源地址（Gitee） */
+        const val OPEN_SOURCE_URL = "https://gitee.com/mfkun/computer-browser"
     }
 }

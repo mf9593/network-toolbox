@@ -1,7 +1,6 @@
 package com.networktool.app.browser
 
 import android.content.Context
-import androidx.core.content.edit
 
 /**
  * 轻量设置存储：全部放 SharedPreferences，不引入 Room/DataStore。
@@ -143,19 +142,6 @@ class Prefs(context: Context) {
     var screenOrientation: Int
         get() = sp.getInt(KEY_SCREEN_ORIENTATION, 0)
         set(value) = sp.edit().putInt(KEY_SCREEN_ORIENTATION, value).apply()
-
-    /** 正在下载 / 已下载完成的更新：下载 ID（-1 表示没有），跨页面重建也能接着提示安装 */
-    var pendingUpdateId: Long
-        get() = sp.getLong(KEY_PENDING_UPDATE_ID, -1L)
-        set(value) = sp.edit { putLong(KEY_PENDING_UPDATE_ID, value) }
-
-    var pendingUpdateVersion: String
-        get() = sp.getString(KEY_PENDING_UPDATE_VERSION, "") ?: ""
-        set(value) = sp.edit { putString(KEY_PENDING_UPDATE_VERSION, value) }
-
-    var pendingUpdateFile: String
-        get() = sp.getString(KEY_PENDING_UPDATE_FILE, "") ?: ""
-        set(value) = sp.edit { putString(KEY_PENDING_UPDATE_FILE, value) }
 
     /** 主页，留空使用内置起始页 */
     var homeUrl: String
@@ -391,9 +377,6 @@ class Prefs(context: Context) {
         private const val KEY_DESKTOP_UA = "desktop_ua"
         private const val KEY_UA_PRESET = "ua_preset"
         private const val KEY_UA_CUSTOM = "ua_custom"
-        private const val KEY_PENDING_UPDATE_ID = "pending_update_id"
-        private const val KEY_PENDING_UPDATE_VERSION = "pending_update_version"
-        private const val KEY_PENDING_UPDATE_FILE = "pending_update_file"
         private const val KEY_LOAD_IMAGES = "load_images"
         private const val KEY_CONFIRM_CLOSE = "confirm_close_tab"
         private const val KEY_IMMERSIVE = "immersive"
