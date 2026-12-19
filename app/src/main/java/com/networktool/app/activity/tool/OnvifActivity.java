@@ -272,9 +272,8 @@ public class OnvifActivity extends AppCompatActivity {
         // Onvif相关
         recyclerView = findViewById(R.id.recyclerView);
         emptyView = findViewById(R.id.emptyView);
-        // 概览卡 / 操作卡沿用主页卡片底色，避免和其余页面有色差
+        // 设备发现卡片沿用主页卡片底色，避免和其余页面有色差
         ThemeManager.setupResultCard(findViewById(R.id.infoCard), this);
-        ThemeManager.setupResultCard(findViewById(R.id.scanCard), this);
         // 次要操作按钮（扫描 / 手动添加 / 停止）统一 tonal 样式：淡主题底 + 主题色文字，
         // 背景色跟 ThemeManager 动态主题色；播放是主操作用 primary 实心。
         // TonalButton 的 XML 默认背景取静态 colorSecondaryContainer，不跟动态主题色，需在此重刷。

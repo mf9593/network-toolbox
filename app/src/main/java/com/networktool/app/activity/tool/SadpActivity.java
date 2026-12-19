@@ -226,11 +226,11 @@ public class SadpActivity extends AppCompatActivity {
         if (clearAll != null) clearAll.setVisibility(View.GONE);
 
         ThemeManager.setupResultCard(findViewById(R.id.infoCard), this);
-        ThemeManager.setupResultCard(findViewById(R.id.scanCard), this);
         // RTSP 预览页的两张卡片也要跟随主题色，否则会露出 Material3 默认灰紫底
         ThemeManager.setupResultCard(findViewById(R.id.rtspAddressCard), this);
         ThemeManager.setupResultCard(findViewById(R.id.rtspTransportCard), this);
-        ThemeManager.applyPrimaryButton(scanButton);
+        // 与 ONVIF 调试页同款：扫描设备用 tonal 按钮（淡主题底 + 主题色文字）
+        ThemeManager.applyTonalButton(scanButton);
         ThemeManager.applyPrimaryButton(rtspPlayButton);
         // 停止用 tonal 样式，避免两个同等重量的实心按钮并排
         ThemeManager.applyTonalButton(rtspStopButton);
@@ -467,14 +467,14 @@ public class SadpActivity extends AppCompatActivity {
 
                 String responseStr = new String(receivePacket.getData(), 0,
                         receivePacket.getLength(), StandardCharsets.UTF_8);
-                String senderIp = receivePacket.getAddress().getHostAddress();
-
-                // 只处理私有IP
-                if (!isPrivateIP(senderIp)) {
+                if (!(receivePacket.getAddress() instanceof java.net.Inet4Address)) {
                     continue;
                 }
-                // 检查是否是SADP响应（包含DeviceSN）
-                if (!responseStr.contains("DeviceSN")) {
+                String senderIp = receivePacket.getAddress().getHostAddress();
+
+                // 检查是否是SADP响应（包含DeviceSN）；不再限制私有 IP，
+                // 未配置的设备可能是任意网段 / 169.254.x.x
+                if (!responseStr.contains("DeviceSN") && !responseStr.contains("<ProbeMatch>")) {
                     continue;
                 }
 
@@ -489,10 +489,22 @@ public class SadpActivity extends AppCompatActivity {
                 SadpDevice device = new SadpDevice();
                 device.setSerialNumber(serialNumber);
                 device.setIpAddress(senderIp);
-                device.setModel(extractXmlValue(responseStr, "DeviceModel"));
-                device.setMacAddress(extractXmlValue(responseStr, "MacAddress"));
+                // 海康 SADP 标准字段：DeviceModel / DeviceDescription、MAC、HttpPort、
+                // IPv4SubnetMask、IPv4Gateway、DeviceFirmwareVersion
+                String model = extractXmlValue(responseStr, "DeviceModel");
+                if (model.isEmpty()) model = extractXmlValue(responseStr, "DeviceDescription");
+                device.setModel(model);
+                String mac = extractXmlValue(responseStr, "MAC");
+                if (mac.isEmpty()) mac = extractXmlValue(responseStr, "MacAddress");
+                device.setMacAddress(mac);
+                device.setSubnetMask(extractXmlValue(responseStr, "IPv4SubnetMask"));
+                device.setGateway(extractXmlValue(responseStr, "IPv4Gateway"));
+                String firmware = extractXmlValue(responseStr, "DeviceFirmwareVersion");
+                if (firmware.isEmpty()) firmware = extractXmlValue(responseStr, "SoftwareVersion");
+                device.setFirmwareVersion(firmware);
 
-                String portStr = extractXmlValue(responseStr, "DevicePort");
+                String portStr = extractXmlValue(responseStr, "HttpPort");
+                if (portStr.isEmpty()) portStr = extractXmlValue(responseStr, "DevicePort");
                 try {
                     device.setPort(Integer.parseInt(portStr));
                 } catch (NumberFormatException e) {
@@ -773,16 +785,34 @@ public class SadpActivity extends AppCompatActivity {
         
         executorService.execute(() -> {
             try {
-                // 海康ISAPI修改密码
-                String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
-                        "<User xmlns=\"http://www.hikvision.com/2011/IPCD\" version=\"2.0\">\n" +
-                        "  <id>1</id>\n" +
-                        "  <userName>" + escapeXml(device.getUsername()) + "</userName>\n" +
-                        "  <password>" + escapeXml(newPassword) + "</password>\n" +
-                        "  <oldPassword>" + escapeXml(oldPassword) + "</oldPassword>\n" +
-                        "</User>";
-                
+                // 海康 ISAPI 修改密码：先 GET 当前用户配置，改 password 后整体 PUT 回去
+                // （ISAPI 的 XML 命名空间是 ver20/XMLSchema，PUT 不认 <oldPassword> 元素，
+                // 旧密码通过 HTTP 认证头携带）
                 String url = "http://" + device.getIpAddress() + "/ISAPI/Security/users/1";
+                String current = sendHttpGet(url, device.getUsername(), oldPassword);
+                String xml = null;
+                if (current != null && current.contains("<User")) {
+                    if (current.contains("<password>")) {
+                        xml = current.replaceAll("(?s)<password>.*?</password>",
+                                "<password>" + escapeXml(newPassword) + "</password>");
+                    } else {
+                        int close = current.lastIndexOf("</User>");
+                        if (close > 0) {
+                            xml = current.substring(0, close)
+                                    + "<password>" + escapeXml(newPassword) + "</password>"
+                                    + current.substring(close);
+                        }
+                    }
+                }
+                if (xml == null) {
+                    // 拿不到当前用户配置时退回最小 User 对象（不带非标准的 oldPassword 字段）
+                    xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                            "<User xmlns=\"http://www.hikvision.com/ver20/XMLSchema\" version=\"2.0\">\n" +
+                            "  <id>1</id>\n" +
+                            "  <userName>" + escapeXml(device.getUsername()) + "</userName>\n" +
+                            "  <password>" + escapeXml(newPassword) + "</password>\n" +
+                            "</User>";
+                }
                 String response = sendHttpPut(url, device.getUsername(), oldPassword, xml);
                 
                 mainHandler.post(() -> {
@@ -824,9 +854,10 @@ public class SadpActivity extends AppCompatActivity {
                 if (response != null) {
                     // 解析RTSP地址
                     String rtspUrl = extractRtspUrl(response, device);
-                    final String finalUrl = rtspUrl != null ? rtspUrl : 
-                            "rtsp://" + device.getUsername() + ":" + device.getPassword() + 
-                            "@" + device.getIpAddress() + ":554/Streaming/Channels/101";
+                    final String finalUrl = rtspUrl != null ? rtspUrl :
+                            "rtsp://" + urlEncodeUserInfo(device.getUsername()) + ":"
+                                    + urlEncodeUserInfo(device.getPassword()) + "@"
+                                    + device.getIpAddress() + ":554/Streaming/Channels/101";
                     
                     mainHandler.post(() -> {
                         device.setRtspUrl(finalUrl);
@@ -835,8 +866,9 @@ public class SadpActivity extends AppCompatActivity {
                     });
                 } else {
                     // 使用默认RTSP格式
-                    final String defaultUrl = "rtsp://" + device.getUsername() + ":" + 
-                            device.getPassword() + "@" + device.getIpAddress() + ":554/Streaming/Channels/101";
+                    final String defaultUrl = "rtsp://" + urlEncodeUserInfo(device.getUsername())
+                            + ":" + urlEncodeUserInfo(device.getPassword()) + "@"
+                            + device.getIpAddress() + ":554/Streaming/Channels/101";
                     
                     mainHandler.post(() -> {
                         device.setRtspUrl(defaultUrl);
@@ -861,11 +893,21 @@ public class SadpActivity extends AppCompatActivity {
         int end = response.indexOf("</TransportURL>", start);
         if (end == -1) return null;
         
-        String url = response.substring(start, end).trim();
-        // 替换为实际的用户名密码
-        url = url.replace("${username}", device.getUsername());
-        url = url.replace("${password}", device.getPassword());
+        String url = response.substring(start, end).trim().replace("&amp;", "&");
+        // 替换为实际的用户名密码（特殊字符需 URL 编码）
+        url = url.replace("${username}", urlEncodeUserInfo(device.getUsername()));
+        url = url.replace("${password}", urlEncodeUserInfo(device.getPassword()));
         return url;
+    }
+
+    /** RTSP URL 用户信息编码：空格编码成 %20，避免密码里的 @ : / 等破坏 URL */
+    private String urlEncodeUserInfo(String value) {
+        if (value == null) return "";
+        try {
+            return java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20");
+        } catch (Exception e) {
+            return value;
+        }
     }
 
     private void showRtspUrlDialog(SadpDevice device, String rtspUrl) {
@@ -1025,35 +1067,30 @@ public class SadpActivity extends AppCompatActivity {
                 int height = Integer.parseInt(parts[1]);
                 String channelId = streamIndex == 1 ? "102" : "101";
                 
-                // 获取当前编码配置
+                // 获取当前编码配置（ISAPI 的通道配置是完整 StreamingChannel XML，PUT 时需整份回写）
                 String getUrl = "http://" + device.getIpAddress() + "/ISAPI/Streaming/Channels/" + channelId;
                 String currentConfig = sendHttpGet(getUrl, device.getUsername(), device.getPassword());
-                
-                // 构建符合海康ISAPI标准的XML
-                String xml;
-                if (currentConfig != null && currentConfig.contains("<VideoEncoderConfiguration>")) {
-                    // 如果获取到当前配置，基于当前配置修改
-                    xml = updateVideoEncoderConfig(currentConfig, encoding, width, height);
-                } else {
-                    // 使用标准配置格式
-                    xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
-                            "<VideoEncoderConfiguration xmlns=\"http://www.hikvision.com/2011/IPCD\" version=\"2.0\">\n" +
-                            "  <id>1</id>\n" +
-                            "  <enabled>true</enabled>\n" +
-                            "  <VideoEncoderConfiguration>\n" +
-                            "    <VideoCodecType>" + ("H265".equalsIgnoreCase(encoding) ? "H.265" : "H.264") + "</VideoCodecType>\n" +
-                            "    <videoResolutionWidth>" + width + "</videoResolutionWidth>\n" +
-                            "    <videoResolutionHeight>" + height + "</videoResolutionHeight>\n" +
-                            "    <videoFrameRateType>fullFrameRate</videoFrameRateType>\n" +
-                            "    <videoQualityLevel>4</videoQualityLevel>\n" +
-                            "    <bitrateLimit>4096</bitrateLimit>\n" +
-                            "    <maxFrameRate>25</maxFrameRate>\n" +
-                            "    <keyFrameInterval>50</keyFrameInterval>\n" +
-                            "    <snapShotImageQuality>2</snapShotImageQuality>\n" +
-                            "  </VideoEncoderConfiguration>\n" +
-                            "</VideoEncoderConfiguration>";
+
+                if (currentConfig == null || !currentConfig.toLowerCase()
+                        .contains("<videocodectype>")) {
+                    // 拿不到当前通道配置时不伪造 XML：字段不全的 PUT 会被设备拒绝或丢参数
+                    mainHandler.post(() -> {
+                        scanStatusText.setText("配置应用失败：读取通道配置失败");
+                        Toast.makeText(this, "配置应用失败：未读取到当前通道配置",
+                                Toast.LENGTH_LONG).show();
+                    });
+                    return;
                 }
-                
+                String xml = updateVideoEncoderConfig(currentConfig, encoding, width, height);
+                if (xml == null) {
+                    mainHandler.post(() -> {
+                        scanStatusText.setText("配置应用失败：无法解析通道配置");
+                        Toast.makeText(this, "配置应用失败：设备返回的通道配置格式无法识别",
+                                Toast.LENGTH_LONG).show();
+                    });
+                    return;
+                }
+
                 String response = sendHttpPut(getUrl, device.getUsername(), device.getPassword(), xml);
                 
                 mainHandler.post(() -> {
@@ -1078,15 +1115,19 @@ public class SadpActivity extends AppCompatActivity {
      * 更新视频编码器配置（保留其他设置）
      */
     private String updateVideoEncoderConfig(String originalXml, String encoding, int width, int height) {
-        // 替换编码类型
-        String updated = originalXml.replaceAll("<VideoCodecType>[^<]+</VideoCodecType>", 
-                "<VideoCodecType>" + ("H265".equalsIgnoreCase(encoding) ? "H.265" : "H.264") + "</VideoCodecType>");
-        // 替换宽度
-        updated = updated.replaceAll("<videoResolutionWidth>[^<]+</videoResolutionWidth>", 
-                "<videoResolutionWidth>" + width + "</videoResolutionWidth>");
-        // 替换高度
-        updated = updated.replaceAll("<videoResolutionHeight>[^<]+</videoResolutionHeight>", 
-                "<videoResolutionHeight>" + height + "</videoResolutionHeight>");
+        // ISAPI StreamingChannel 的字段是 camelCase：videoCodecType / videoResolutionWidth /
+        // videoResolutionHeight（用 ($1)/($2) 保留设备原来的标签大小写）
+        if (!originalXml.toLowerCase().contains("<videocodectype>")) return null;
+        String codec = "H265".equalsIgnoreCase(encoding) ? "H.265" : "H.264";
+        String updated = originalXml.replaceAll(
+                "(?i)<(videoCodecType)>[^<]*</(videoCodecType)>",
+                "<$1>" + codec + "</$2>");
+        updated = updated.replaceAll(
+                "(?i)<(videoResolutionWidth)>[^<]*</(videoResolutionWidth)>",
+                "<$1>" + width + "</$2>");
+        updated = updated.replaceAll(
+                "(?i)<(videoResolutionHeight)>[^<]*</(videoResolutionHeight)>",
+                "<$1>" + height + "</$2>");
         return updated;
     }
 
@@ -1117,10 +1158,9 @@ public class SadpActivity extends AppCompatActivity {
         
         executorService.execute(() -> {
             try {
-                // 使用海康标准重启XML
+                // 海康 ISAPI 标准重启：PUT /ISAPI/System/reboot，根元素 <Reboot>
                 String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
-                        "<reboot xmlns=\"http://www.hikvision.com/2011/IPCD\" version=\"2.0\">\n" +
-                        "</reboot>";
+                        "<Reboot xmlns=\"http://www.hikvision.com/ver20/XMLSchema\" version=\"2.0\"/>";
                 
                 String url = "http://" + device.getIpAddress() + "/ISAPI/System/reboot";
                 String response = sendHttpPut(url, device.getUsername(), device.getPassword(), xml);
@@ -1170,18 +1210,31 @@ public class SadpActivity extends AppCompatActivity {
         
         executorService.execute(() -> {
             try {
-                // 获取当前时间
-                java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss+08:00");
-                String currentTime = sdf.format(new java.util.Date());
-                
-                // 构建符合海康ISAPI标准的时间设置请求
-                String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
-                        "<TimeZone xmlns=\"http://www.hikvision.com/2011/IPCD\" version=\"2.0\">\n" +
-                        "  <Time>" + currentTime + "</Time>\n" +
-                        "  <timeZone>8</timeZone>\n" +
-                        "</TimeZone>";
-                
+                // 计算当前本地时间（带时区偏移，如 2026-12-19T13:30:00+08:00）
+                java.util.TimeZone tz = java.util.TimeZone.getDefault();
+                int offsetMinutes = tz.getOffset(System.currentTimeMillis()) / 60000;
+                int offH = offsetMinutes / 60;
+                int offM = Math.abs(offsetMinutes % 60);
+                String offsetStr = String.format(java.util.Locale.US, "%+03d:%02d", offH, offM);
+                java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat(
+                        "yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US);
+                sdf.setTimeZone(tz);
+                String currentTime = sdf.format(new java.util.Date()) + offsetStr;
+
+                // 海康 ISAPI 标准：PUT /ISAPI/System/time，根元素 <Time>，字段 timeMode / localTime / timeZone
                 String url = "http://" + device.getIpAddress() + "/ISAPI/System/time";
+                String timeZone = "CST-8:00:00";
+                String existing = sendHttpGet(url, device.getUsername(), device.getPassword());
+                if (existing != null) {
+                    String tzVal = extractXmlValue(existing, "timeZone");
+                    if (!tzVal.isEmpty()) timeZone = tzVal;
+                }
+                String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                        "<Time xmlns=\"http://www.hikvision.com/ver20/XMLSchema\" version=\"2.0\">\n" +
+                        "  <timeMode>manual</timeMode>\n" +
+                        "  <localTime>" + currentTime + "</localTime>\n" +
+                        "  <timeZone>" + escapeXml(timeZone) + "</timeZone>\n" +
+                        "</Time>";
                 String response = sendHttpPut(url, device.getUsername(), device.getPassword(), xml);
                 
                 mainHandler.post(() -> {

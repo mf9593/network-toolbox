@@ -448,7 +448,8 @@ public class DeviceFragment extends Fragment {
         scanButton.setIconTint(ColorStateList.valueOf(accentColor));
         settingsButton.setImageTintList(ColorStateList.valueOf(onSurfaceVariant));
         routerDomainButton.setImageTintList(ColorStateList.valueOf(onSurfaceVariant));
-        emptyAction.setTextColor(accentColor);
+        // emptyAction 的按钮样式（主按钮/tonal）由 updateEmptyState() 按状态决定，
+        // 这里不能再把文字色写死成主题色，否则会和实底背景同色看不清
         emptyIcon.setColorFilter(onSurfaceVariant);
 
         // 排序/筛选胶囊：默认「柔和底 + 主题色文字」，筛选生效时变「实底 + 反色文字」。
@@ -1683,6 +1684,14 @@ public class DeviceFragment extends Fragment {
         SharedPreferences prefs = requireContext().getSharedPreferences(
                 "app_settings", Context.MODE_PRIVATE);
 
+        // 启动时自动扫描开关（与 设置 → 网络与权限 里的开关同一个存储）
+        com.google.android.material.switchmaterial.SwitchMaterial autoScanSwitch =
+                dialogView.findViewById(R.id.autoScanSwitch);
+        if (autoScanSwitch != null) {
+            ThemeManager.applyChoiceTheme(autoScanSwitch, requireContext());
+            autoScanSwitch.setChecked(isAutoScanEnabled(requireContext()));
+        }
+
         // 速度/模式跟排序、筛选弹窗用同一套选项行：点一下立刻有勾，
         // 但要等点「保存」才真正写进配置，避免误触就改掉扫描参数
         RecyclerView speedList = dialogView.findViewById(R.id.speedList);
@@ -1727,9 +1736,15 @@ public class DeviceFragment extends Fragment {
                     .putString("scan_speed", newSpeed)
                     .putString("scan_mode", newMode)
                     .apply();
+            boolean autoScan = autoScanSwitch != null && autoScanSwitch.isChecked();
+            setAutoScanEnabled(requireContext(), autoScan);
             TitlePriorityConfig.saveOrder(requireContext(), priorityOrder);
             dialog.dismiss();
             showToast("设置已保存，重新扫描后生效");
+            // 刚开启自动扫描且本次还没扫过，直接按新设置开始扫描
+            if (autoScan && !hasScanned && !isScanning) {
+                restartScan();
+            }
         });
 
         MaterialButton btnSave = dialogView.findViewById(R.id.btnSave);
@@ -1921,6 +1936,8 @@ public class DeviceFragment extends Fragment {
             adapter.notifyDataSetChanged();
         }
         updateSummary();
+        // 重新套一遍空态按钮样式（主按钮/tonal 的底色和文字对比色跟着状态与主题）
+        updateEmptyState();
     }
 
     @Override

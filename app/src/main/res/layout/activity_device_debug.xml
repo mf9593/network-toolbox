@@ -50,7 +50,7 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- 概览卡：标题 + 数量胶囊 + 扫描状态 -->
+        <!-- 合并卡：设备发现（标题 + 数量 + 状态）与扫描操作（扫描 / 手动添加 / 清空） -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/infoCard"
             style="@style/Widget.NetworkTool.Card"
@@ -112,57 +112,44 @@
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="12sp" />
 
-            </LinearLayout>
-
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- 操作卡：扫描 / 手动添加 / 清空 -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/scanCard"
-            style="@style/Widget.NetworkTool.Card"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="12dp"
-            android:layout_marginTop="8dp"
-            app:cardCornerRadius="@dimen/card_corner">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="8dp">
-
-                <Button
-                    android:id="@+id/scanButton"
-                    style="@style/Widget.NetworkTool.Button.TonalButton"
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="扫描设备"
-                    android:textSize="12sp" />
+                    android:layout_marginTop="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                <Button
-                    android:id="@+id/addManualButton"
-                    style="@style/Widget.NetworkTool.Button.TonalButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="手动添加"
-                    android:textSize="12sp" />
+                    <Button
+                        android:id="@+id/scanButton"
+                        style="@style/Widget.NetworkTool.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="扫描设备"
+                        android:textSize="12sp" />
 
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
+                    <Button
+                        android:id="@+id/addManualButton"
+                        style="@style/Widget.NetworkTool.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="手动添加"
+                        android:textSize="12sp" />
 
-                <Button
-                    android:id="@+id/clearButton"
-                    style="@style/Widget.NetworkTool.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="清空"
-                    android:textSize="12sp" />
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
+
+                    <Button
+                        android:id="@+id/clearButton"
+                        style="@style/Widget.NetworkTool.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="清空"
+                        android:textSize="12sp" />
+
+                </LinearLayout>
 
             </LinearLayout>
 
