@@ -5,10 +5,15 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -21,6 +26,7 @@ import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.networktool.app.NetworkToolApplication;
 import com.networktool.app.R;
@@ -45,23 +51,22 @@ import java.util.concurrent.Executors;
  * - 测试网络连通性
  * - 支持自定义目标地址、间隔、数据包大小和次数
  * - 网关动态更新，切换网络自动更新
- * - 历史记录卡片，不重复，点击重新ping，可清除
+ * - 历史记录收进标题栏按钮：底部弹窗列表点击复测，输入框点击显示最近 5 条
  */
 public class PingActivity extends AppCompatActivity {
 
     private static final String TAG = "PingActivity";
     private static final String PREFS_NAME = "ping_history";
     private static final String KEY_HISTORY = "history_hosts";
+    /** 有序历史记录（换行分隔，末尾最新）；旧版用 StringSet 顺序不可靠，读取时迁移 */
+    private static final String KEY_HISTORY_ORDERED = "history_hosts_ordered";
 
     private MaterialToolbar toolbar;
-    private EditText ipEditText;
+    private MaterialAutoCompleteTextView ipEditText;
     private EditText intervalEditText;
     private EditText packetSizeEditText;
     private EditText countEditText;
     private ChipGroup chipGroup;
-    private ChipGroup historyChipGroup;
-    private LinearLayout historyLayout;
-    private MaterialButton clearHistoryButton;
     private TextView resultTextView;
     private MaterialButton connectButton;
 
@@ -99,6 +104,10 @@ public class PingActivity extends AppCompatActivity {
 
     private SharedPreferences historyPrefs;
     private LinkedHashSet<String> historyHosts;
+    /** IP 输入框下拉里显示的最近 5 条历史记录（最新在前） */
+    private final List<String> historyDropdownItems = new ArrayList<>();
+    private android.widget.ArrayAdapter<String> historyDropdownAdapter;
+    private boolean suppressHistoryDropdown;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -117,8 +126,8 @@ public class PingActivity extends AppCompatActivity {
         initViews();
         setupToolbar();
         setupChips();
-        setupHistoryChips();
         setupListeners();
+        setupHistoryDropdown();
 
         // 从设备列表进入时自动填入目标并开始 Ping
         String presetHost = getIntent().getStringExtra("host");
@@ -154,9 +163,6 @@ public class PingActivity extends AppCompatActivity {
         packetSizeEditText = findViewById(R.id.packetSizeEditText);
         countEditText = findViewById(R.id.countEditText);
         chipGroup = findViewById(R.id.chipGroup);
-        historyChipGroup = findViewById(R.id.historyChipGroup);
-        historyLayout = findViewById(R.id.historyLayout);
-        clearHistoryButton = findViewById(R.id.clearHistoryButton);
         resultTextView = findViewById(R.id.resultTextView);
         connectButton = findViewById(R.id.connectButton);
 
@@ -188,15 +194,24 @@ public class PingActivity extends AppCompatActivity {
     }
 
     private void setupToolbar() {
-        setSupportActionBar(toolbar);
-        if (getSupportActionBar() != null) {
-            getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-            getSupportActionBar().setTitle("Ping 工具");
-        }
-
+        // 不使用 setSupportActionBar：它接管菜单后会把布局里的 app:menu 清掉，右侧历史按钮就不显示
+        toolbar.setNavigationOnClickListener(v -> finish());
+        toolbar.setTitle("Ping 工具");
         toolbar.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         toolbar.setTitleTextColor(ThemeManager.getOnSurfaceColor(this));
         toolbar.setNavigationIconTint(ThemeManager.getOnSurfaceColor(this));
+        // 历史记录入口收进标题栏右侧按钮（布局里 app:menu 设置），点开底部弹窗列表
+        MenuItem historyItem = toolbar.getMenu().findItem(R.id.action_history);
+        if (historyItem != null && historyItem.getIcon() != null) {
+            historyItem.getIcon().setTint(ThemeManager.getOnSurfaceColor(this));
+        }
+        toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == R.id.action_history) {
+                showHistorySheet();
+                return true;
+            }
+            return false;
+        });
     }
 
     private void setupChips() {
@@ -251,22 +266,37 @@ public class PingActivity extends AppCompatActivity {
      * 加载历史记录
      */
     private void loadHistory() {
-        Set<String> saved = historyPrefs.getStringSet(KEY_HISTORY, new LinkedHashSet<>());
-        historyHosts = new LinkedHashSet<>(saved);
+        historyHosts = new LinkedHashSet<>();
+        String ordered = historyPrefs.getString(KEY_HISTORY_ORDERED, null);
+        if (ordered != null) {
+            for (String line : ordered.split("\n")) {
+                String trimmed = line.trim();
+                if (!trimmed.isEmpty()) historyHosts.add(trimmed);
+            }
+        } else {
+            // 旧版本存在 StringSet 里，顺序不可靠但至少保留记录，并迁移到有序存储
+            Set<String> saved = historyPrefs.getStringSet(KEY_HISTORY, new LinkedHashSet<>());
+            if (saved != null) historyHosts.addAll(saved);
+            saveHistory();
+        }
     }
 
     /**
-     * 保存历史记录
+     * 保存历史记录（换行分隔，末尾为最新一条）
      */
     private void saveHistory() {
-        historyPrefs.edit().putStringSet(KEY_HISTORY, new LinkedHashSet<>(historyHosts)).apply();
+        StringBuilder builder = new StringBuilder();
+        for (String host : historyHosts) {
+            if (builder.length() > 0) builder.append('\n');
+            builder.append(host);
+        }
+        historyPrefs.edit().putString(KEY_HISTORY_ORDERED, builder.toString()).apply();
     }
 
     /**
-     * 添加历史记录（不重复，最新的在前面）
+     * 添加历史记录（不重复，最新的排在末尾）
      */
     private void addHistory(String host) {
-        // 移除旧的（如果存在），然后添加到末尾
         historyHosts.remove(host);
         historyHosts.add(host);
         // 限制最多20条
@@ -275,27 +305,197 @@ public class PingActivity extends AppCompatActivity {
             historyHosts.remove(first);
         }
         saveHistory();
-        setupHistoryChips();
+    }
+
+    /** 最近的历史记录（最新在前），最多 {@code limit} 条 */
+    private List<String> getRecentHosts(int limit) {
+        List<String> newestFirst = new ArrayList<>(historyHosts);
+        java.util.Collections.reverse(newestFirst);
+        List<String> result = new ArrayList<>();
+        for (String host : newestFirst) {
+            if (result.size() >= limit) break;
+            if (host != null && !host.trim().isEmpty()) result.add(host);
+        }
+        return result;
     }
 
     /**
-     * 设置历史记录芯片
+     * IP 输入框下拉：点击输入框显示最近 5 条历史记录，点某条直接复测。
      */
-    private void setupHistoryChips() {
-        historyChipGroup.removeAllViews();
-        int themeColor = ThemeManager.getThemeColor();
-
-        if (historyHosts.isEmpty()) {
-            historyLayout.setVisibility(View.GONE);
-        } else {
-            historyLayout.setVisibility(View.VISIBLE);
-            // 反转顺序，最新的在前面
-            List<String> reversed = new ArrayList<>(historyHosts);
-            java.util.Collections.reverse(reversed);
-            for (String host : reversed) {
-                addChip(historyChipGroup, host, host, themeColor);
+    private void setupHistoryDropdown() {
+        historyDropdownAdapter = new android.widget.ArrayAdapter<String>(this,
+                R.layout.item_ping_history_dropdown, historyDropdownItems) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                View row = convertView;
+                if (row == null) {
+                    row = getLayoutInflater().inflate(
+                            R.layout.item_ping_history_dropdown, parent, false);
+                }
+                TextView hostView = row.findViewById(R.id.dropdownHostText);
+                ImageView icon = row.findViewById(R.id.dropdownHistoryIcon);
+                hostView.setText(getItem(position));
+                hostView.setTextColor(ThemeManager.getOnSurfaceColor(PingActivity.this));
+                icon.setColorFilter(ThemeManager.getAccessibleThemeColor(PingActivity.this),
+                        android.graphics.PorterDuff.Mode.SRC_IN);
+                return row;
             }
+        };
+        ipEditText.setThreshold(1000);
+        try {
+            ipEditText.setDropDownBackgroundDrawable(
+                    androidx.core.content.ContextCompat.getDrawable(
+                            this, R.drawable.bg_ping_history_dropdown));
+        } catch (Exception ignored) {
         }
+        ipEditText.setOnClickListener(v -> showHistoryDropdown());
+        ipEditText.setOnFocusChangeListener((v, hasFocus) -> {
+            if (hasFocus) showHistoryDropdown();
+            else dismissHistoryDropdown();
+        });
+        ipEditText.setOnItemClickListener((parent, view, position, id) -> {
+            if (position >= 0 && position < historyDropdownItems.size()) {
+                runHistoryHost(historyDropdownItems.get(position));
+            }
+        });
+        ipEditText.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (!suppressHistoryDropdown) dismissHistoryDropdown();
+            }
+        });
+    }
+
+    /** 刷新并弹出输入框下方的最近 5 条历史记录 */
+    private void showHistoryDropdown() {
+        if (ipEditText == null || isFinishing()) return;
+        List<String> recent = getRecentHosts(5);
+        if (recent.isEmpty()) {
+            dismissHistoryDropdown();
+            return;
+        }
+        historyDropdownItems.clear();
+        historyDropdownItems.addAll(recent);
+        // 每次重新设置 adapter，避免 AutoCompleteTextView 内部过滤/缓存导致条数不对
+        ipEditText.setAdapter(historyDropdownAdapter);
+        try {
+            ipEditText.showDropDown();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void dismissHistoryDropdown() {
+        if (ipEditText == null) return;
+        try {
+            ipEditText.dismissDropDown();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void hideKeyboard() {
+        try {
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager)
+                            getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null && ipEditText != null && ipEditText.getWindowToken() != null) {
+                imm.hideSoftInputFromWindow(ipEditText.getWindowToken(), 0);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 点击历史记录后：填入地址并直接复测 */
+    private void runHistoryHost(String host) {
+        if (host == null) return;
+        String trimmed = host.trim();
+        if (trimmed.isEmpty()) return;
+        dismissHistoryDropdown();
+        hideKeyboard();
+        suppressHistoryDropdown = true;
+        ipEditText.setText(trimmed);
+        suppressHistoryDropdown = false;
+        ipEditText.clearFocus();
+        performPing();
+    }
+
+    /** 标题栏历史记录按钮：底部弹窗列表，点击某条直接复测，可清除 */
+    private void showHistorySheet() {
+        dismissHistoryDropdown();
+        hideKeyboard();
+        com.google.android.material.bottomsheet.BottomSheetDialog dialog =
+                new com.networktool.app.util.ThemedBottomSheetDialog(this);
+        View content = getLayoutInflater().inflate(R.layout.dialog_ping_history, null);
+        dialog.setContentView(content);
+        bindHistorySheet(content, dialog);
+        com.networktool.app.util.BottomSheetHelper.capHeight(dialog, 0.7f);
+        dialog.show();
+    }
+
+    private void bindHistorySheet(View content,
+                                  com.google.android.material.bottomsheet.BottomSheetDialog dialog) {
+        TextView title = content.findViewById(R.id.pingHistoryTitle);
+        TextView empty = content.findViewById(R.id.pingHistoryEmpty);
+        MaterialButton clear = content.findViewById(R.id.clearHistoryButton);
+        LinearLayout list = content.findViewById(R.id.pingHistoryList);
+        View scroll = content.findViewById(R.id.pingHistoryScroll);
+
+        int accent = ThemeManager.getAccessibleThemeColor(this);
+        int surface = ThemeManager.getSurfaceColor(this);
+        int onSurface = ThemeManager.getOnSurfaceColor(this);
+        int variant = ThemeManager.getOnSurfaceVariantColor(this);
+        int stroke = (variant & 0x00FFFFFF) | 0x33000000;
+
+        title.setTextColor(onSurface);
+        empty.setTextColor(variant);
+        clear.setTextColor(accent);
+        list.removeAllViews();
+
+        List<String> hosts = getRecentHosts(20);
+        boolean isEmpty = hosts.isEmpty();
+        clear.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
+        empty.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
+        scroll.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
+
+        for (String host : hosts) {
+            View row = getLayoutInflater().inflate(R.layout.item_ping_history, list, false);
+            com.google.android.material.card.MaterialCardView card =
+                    (com.google.android.material.card.MaterialCardView) row;
+            card.setCardBackgroundColor(surface);
+            card.setStrokeColor(stroke);
+            TextView hostView = row.findViewById(R.id.pingHistoryHost);
+            ImageView icon = row.findViewById(R.id.pingHistoryIcon);
+            ImageView arrow = row.findViewById(R.id.pingHistoryArrow);
+            hostView.setText(host);
+            hostView.setTextColor(onSurface);
+            icon.setColorFilter(accent, android.graphics.PorterDuff.Mode.SRC_IN);
+            arrow.setColorFilter(variant, android.graphics.PorterDuff.Mode.SRC_IN);
+            row.setOnClickListener(v -> {
+                dialog.dismiss();
+                runHistoryHost(host);
+            });
+            list.addView(row);
+        }
+
+        clear.setOnClickListener(v ->
+                new com.networktool.app.util.ThemedAlertDialogBuilder(this)
+                        .setTitle("清除历史记录")
+                        .setMessage("确定要清除所有Ping历史记录吗？")
+                        .setPositiveButton("确定", (d, which) -> {
+                            historyHosts.clear();
+                            saveHistory();
+                            bindHistorySheet(content, dialog);
+                            Toast.makeText(this, "历史记录已清除", Toast.LENGTH_SHORT).show();
+                        })
+                        .setNegativeButton("取消", null)
+                        .show());
     }
 
     private void setupListeners() {
@@ -306,20 +506,6 @@ public class PingActivity extends AppCompatActivity {
 
         // 回到完整输入区改参数；Ping 不中断，改完可以再点一次重新开始
         paramsButton.setOnClickListener(v -> exitRunningMode());
-
-        clearHistoryButton.setOnClickListener(v -> {
-            new com.networktool.app.util.ThemedAlertDialogBuilder(this)
-                    .setTitle("清除历史记录")
-                    .setMessage("确定要清除所有Ping历史记录吗？")
-                    .setPositiveButton("确定", (dialog, which) -> {
-                        historyHosts.clear();
-                        saveHistory();
-                        setupHistoryChips();
-                        Toast.makeText(this, "历史记录已清除", Toast.LENGTH_SHORT).show();
-                    })
-                    .setNegativeButton("取消", null)
-                    .show();
-        });
 
         applyThemeColors();
     }
@@ -459,7 +645,6 @@ public class PingActivity extends AppCompatActivity {
     private void applyThemeColors() {
         ThemeManager.applyPrimaryButton(connectButton);
         ThemeManager.applyPrimaryButton(runningActionButton);
-        clearHistoryButton.setTextColor(ThemeManager.getAccessibleThemeColor(this));
         paramsButton.setTextColor(ThemeManager.getAccessibleThemeColor(this));
         resultTextView.setTextColor(ThemeManager.getOnSurfaceColor(this));
         runningTargetText.setTextColor(ThemeManager.getOnSurfaceColor(this));

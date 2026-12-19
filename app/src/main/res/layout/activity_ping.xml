@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Ping 工具：目标地址、快速选择、历史记录与结果 -->
+<!-- Ping 工具：目标地址、快速选择与结果（历史记录收进标题栏按钮的底部弹窗） -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -14,6 +14,7 @@
         android:layout_height="?attr/actionBarSize"
         android:background="@android:color/transparent"
         android:elevation="0dp"
+        app:menu="@menu/menu_ping"
         app:navigationIcon="@drawable/ic_arrow_back"
         app:navigationIconTint="?attr/colorOnSurface"
         app:title="Ping 工具"
@@ -142,13 +143,14 @@
                         android:textAppearance="@style/TextAppearance.NetworkTool.BodySmall" />
 
                     <com.google.android.material.textfield.TextInputLayout
+                        android:id="@+id/ipInputLayout"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/space_3"
                         android:hint="IP 地址或域名"
                         style="@style/Widget.Material3.TextInputLayout.OutlinedBox">
 
-                        <com.google.android.material.textfield.TextInputEditText
+                        <com.google.android.material.textfield.MaterialAutoCompleteTextView
                             android:id="@+id/ipEditText"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -260,47 +262,6 @@
 
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
-
-            <!-- 历史记录 -->
-            <LinearLayout
-                android:id="@+id/historyLayout"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="@dimen/space_3"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="历史记录"
-                        android:textAppearance="@style/TextAppearance.NetworkTool.Label" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/clearHistoryButton"
-                        style="@style/Widget.NetworkTool.Button.TextButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:minWidth="0dp"
-                        android:text="清除记录"
-                        android:textSize="12sp" />
-
-                </LinearLayout>
-
-                <com.google.android.material.chip.ChipGroup
-                    android:id="@+id/historyChipGroup"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_1" />
-
-            </LinearLayout>
 
             </LinearLayout>
             <!-- /输入区 -->
