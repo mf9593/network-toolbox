@@ -83,16 +83,37 @@ public class SuperAdminAdapter extends RecyclerView.Adapter<SuperAdminAdapter.Vi
 
         holder.rowsContainer.removeAllViews();
         LayoutInflater inflater = LayoutInflater.from(context);
+        int outline = ThemeManager.getOutlineVariantColor(context);
         int rowsAdded = 0;
         for (Credential credential : entry.credentials) {
+            // 账号组之间加分割线
+            if (rowsAdded > 0) {
+                rowsAdded = addDivider(inflater, holder.rowsContainer, dp(context, 8), outline);
+            }
             // 账号行：灰色标签、无图标；密码行：主题色标签 + 小锁图标，一眼区分
             rowsAdded = addRow(inflater, holder.rowsContainer, "账号", credential.account,
-                    rowsAdded == 0 ? 0 : dp(context, 10), onSurfaceVariant, onSurface, accent, 0);
-            for (String password : credential.passwords) {
-                rowsAdded = addRow(inflater, holder.rowsContainer, "密码", password,
-                        dp(context, 6), accent, onSurface, accent, R.drawable.ic_lock);
+                    0, onSurfaceVariant, onSurface, accent, 0);
+            for (int pi = 0; pi < credential.passwords.size(); pi++) {
+                // 账号与密码之间加分割线；其余密码行之间只用间距
+                if (pi == 0) {
+                    rowsAdded = addDivider(inflater, holder.rowsContainer, dp(context, 5), outline);
+                }
+                rowsAdded = addRow(inflater, holder.rowsContainer, "密码", credential.passwords.get(pi),
+                        dp(context, 5), accent, onSurface, accent, R.drawable.ic_lock);
             }
         }
+    }
+
+    /** 在行之间插入 1dp 分割线（颜色跟随主题 outlineVariant，深浅色自适应） */
+    private int addDivider(LayoutInflater inflater, LinearLayout container, int topMarginPx, int color) {
+        View divider = new View(container.getContext());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(container.getContext(), 1));
+        lp.topMargin = topMarginPx;
+        divider.setLayoutParams(lp);
+        divider.setBackgroundColor(color);
+        container.addView(divider);
+        return container.getChildCount();
     }
 
     /**
