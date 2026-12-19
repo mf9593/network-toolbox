@@ -150,10 +150,15 @@
                         android:hint="IP 地址或域名"
                         style="@style/Widget.Material3.TextInputLayout.OutlinedBox">
 
+                        <!-- AutoCompleteTextView 默认样式没有 TextInputEditText 的上下内边距，
+                             不显式给 minHeight 会被压成一条细缝 -->
                         <com.google.android.material.textfield.MaterialAutoCompleteTextView
                             android:id="@+id/ipEditText"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:minHeight="56dp"
+                            android:paddingTop="16dp"
+                            android:paddingBottom="16dp"
                             android:imeOptions="actionDone"
                             android:inputType="text"
                             android:singleLine="true" />
