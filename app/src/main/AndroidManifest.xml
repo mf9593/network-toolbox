@@ -183,7 +183,7 @@
             android:parentActivityName="com.networktool.app.activity.MainActivity" />
 
         <activity
-            android:name="com.networktool.app.activity.tool.SpeedTestActivity"
+            android:name="com.networktool.app.activity.tool.SuperAdminActivity"
             android:exported="false"
             android:parentActivityName="com.networktool.app.activity.MainActivity" />
 

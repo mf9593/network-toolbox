@@ -105,3 +105,6 @@ x.xml
 keystore.properties
 *.jks
 *.keystore
+
+# Kotlin 构建缓存
+.kotlin/

@@ -61,6 +61,8 @@
     flex: none; white-space: nowrap;
   }
   .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; margin-top: 46px; }
+  .section-title { margin-top: 42px; text-align: center; color: var(--sub); font-size: 14px; font-weight: 600; }
+  .speed-grid { margin-top: 14px; }
   a.tile {
     display: flex; flex-direction: column; align-items: center; gap: 10px;
     padding: 16px 6px; border-radius: 14px; text-decoration: none; color: var(--text);
@@ -88,6 +90,8 @@
     input { padding: 0 10px; font-size: 15px; }
     button { padding: 0 14px; font-size: 13px; }
     .grid { grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 32px; }
+    .section-title { margin-top: 30px; font-size: 13px; }
+    .speed-grid { margin-top: 10px; }
     .badge { width: 42px; height: 42px; font-size: 18px; border-radius: 12px; }
     .foot { margin-top: 40px; }
   }
@@ -111,6 +115,9 @@
   </form>
 
   <div class="grid" id="grid"></div>
+
+  <div class="section-title">网络测速</div>
+  <div class="grid speed-grid" id="speedGrid"></div>
 
   <div class="foot">
     <div>{{MODE}}</div>
@@ -142,6 +149,26 @@
     a.innerHTML = '<div class="badge" style="background:' + s.c + '">' + s.t +
                   '</div><div class="name">' + s.n + '</div>';
     grid.appendChild(a);
+  });
+
+  // 网络测速入口
+  var speedSites = [
+    { n: '测速网',       u: 'https://m.speedtest.cn/',                 c: '#2b7de9', t: '速' },
+    { n: '中科大测速',   u: 'https://test.ustc.edu.cn/',               c: '#1e88e5', t: '科' },
+    { n: '南大测速',     u: 'https://test.nju.edu.cn/',                c: '#6a1b9a', t: '南' },
+    { n: '南航测速',     u: 'http://speed.nuaa.edu.cn/',               c: '#00897b', t: '航' },
+    { n: '广东电信测速', u: 'https://10000.gd.cn/html5-speedtest/',    c: '#d84315', t: '粤' },
+    { n: '一键测速',     u: 'http://speedtest.im/',                    c: '#43a047', t: '键' },
+    { n: '快点测速',     u: 'https://speedtest.quickso.cn/',           c: '#fb8c00', t: '快' }
+  ];
+  var speedGrid = document.getElementById('speedGrid');
+  speedSites.forEach(function (s) {
+    var a = document.createElement('a');
+    a.className = 'tile';
+    a.href = s.u;
+    a.innerHTML = '<div class="badge" style="background:' + s.c + '">' + s.t +
+                  '</div><div class="name">' + s.n + '</div>';
+    speedGrid.appendChild(a);
   });
 
   function go(e) {

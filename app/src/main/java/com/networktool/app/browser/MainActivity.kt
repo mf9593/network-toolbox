@@ -133,6 +133,9 @@ open class MainActivity : AppCompatActivity() {
      */
     private var incognito = false
 
+    /** 网络测速模式：从「网络测速」入口进入时为 true，菜单里多出「切换测速网站」 */
+    private var speedTestMode = false
+
     /** 渲染相关设置的指纹：用来发现「另一个窗口（无痕/普通）改了设置」 */
     private var settingsFingerprint = ""
 
@@ -174,6 +177,7 @@ open class MainActivity : AppCompatActivity() {
 
         // 无痕窗口：全新开始，不恢复普通窗口的标签
         incognito = intent?.getBooleanExtra(EXTRA_INCOGNITO, false) == true
+        speedTestMode = intent?.getBooleanExtra(EXTRA_SPEED_TEST, false) == true
         if (incognito) {
             findViewById<TextView>(R.id.incognito_badge).visibility = View.VISIBLE
             // 正常入口已在 startIncognito() 里清过 Cookie；这里只有「进程被回收后恢复无痕任务」才走到，
@@ -1639,6 +1643,9 @@ open class MainActivity : AppCompatActivity() {
         // 新建标签页在标签条右侧「+」、刷新在 omnibox，菜单里不重复放；
         // 菜单项不加「…」（看起来像文字被截断）。
         val actions = mutableListOf<Pair<String, () -> Unit>>()
+        if (speedTestMode) {
+            actions += "切换测速网站" to { showSpeedTestPicker() }
+        }
         actions += "缩放与字体" to { showZoomDialog() }
         actions += "重置默认比例" to { resetDefaultZoom() }
         actions += "桌面分辨率" to { AppDialogs.showWidth(this) }
@@ -1663,6 +1670,43 @@ open class MainActivity : AppCompatActivity() {
             actions += "退出" to { confirmExit() }
         }
         showActionPopup(actions)
+    }
+
+    /** 测速模式下拉出测速站点列表（assets/speed_test_sites.json），选中后当前标签切换到该测速网页 */
+    private fun showSpeedTestPicker() {
+        val sites = loadSpeedTestSites()
+        if (sites.isEmpty()) {
+            Toast.makeText(this, "未找到测速网站列表", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = sites.map { it.first }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("切换测速网站")
+            .setItems(names) { _, which ->
+                val site = sites[which]
+                BrowserLog.i(TAG, "切换测速网站 ${site.first} ${site.second}")
+                navigateTo(site.second)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 读取 assets/speed_test_sites.json 里的测速站点列表 */
+    private fun loadSpeedTestSites(): List<Pair<String, String>> {
+        val result = mutableListOf<Pair<String, String>>()
+        try {
+            val json = assets.open("speed_test_sites.json").bufferedReader().use { it.readText() }
+            val arr = org.json.JSONObject(json).optJSONArray("sites") ?: return result
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.optString("name").trim()
+                val url = o.optString("url").trim()
+                if (name.isNotEmpty() && url.isNotEmpty()) result.add(name to url)
+            }
+        } catch (e: Exception) {
+            BrowserLog.w(TAG, "读取测速站点列表失败: ${e.message}")
+        }
+        return result
     }
 
     /** 「更多工具」二级菜单：低频但偶尔要用的功能 */
@@ -2941,6 +2985,9 @@ open class MainActivity : AppCompatActivity() {
         // 同样把 action 清掉，避免之后重建时重复打开
         if (action == ACTION_TEST_PAGE) intent.action = null
         setIntent(intent)
+        if (action == Intent.ACTION_VIEW) {
+            speedTestMode = intent.getBooleanExtra(EXTRA_SPEED_TEST, false)
+        }
         val url = intent.dataString
         when {
             // 设置页「内置测试页」：CLEAR_TOP + SINGLE_TOP 回到这里
@@ -2984,6 +3031,9 @@ open class MainActivity : AppCompatActivity() {
 
         /** 无痕窗口标记：MainActivity 收到这个 extra 就走无痕逻辑 */
         const val EXTRA_INCOGNITO = "incognito"
+
+        /** 测速模式标记：从「网络测速」入口进入时带上，菜单显示「切换测速网站」 */
+        const val EXTRA_SPEED_TEST = "speed_test_mode"
         private const val REQ_FILE = 1001
         private const val REQ_PERMISSION = 1002
         private const val REQ_LOCATION = 1003

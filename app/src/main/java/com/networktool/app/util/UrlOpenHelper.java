@@ -120,4 +120,30 @@ public final class UrlOpenHelper {
     public static void openBrowser(Context context) {
         openInternal(context, null, null);
     }
+
+    /** 浏览器测速模式 extra（与 browser.MainActivity.EXTRA_SPEED_TEST 保持一致） */
+    public static final String EXTRA_SPEED_TEST = "speed_test_mode";
+
+    /** 网络测速默认打开的测速网页 */
+    public static final String SPEED_TEST_DEFAULT_URL = "https://m.speedtest.cn/";
+
+    /**
+     * 网络测速入口：用内置浏览器打开测速网页（测速模式，菜单里带「切换测速网站」）。
+     * 不走「网址跳转方式」设置，测速页面一律并入内置浏览器。
+     */
+    public static void openSpeedTest(Context context) {
+        if (context == null) return;
+        try {
+            Intent intent = new Intent(context, MainActivity.class);
+            intent.setAction(Intent.ACTION_VIEW);
+            intent.setData(Uri.parse(SPEED_TEST_DEFAULT_URL));
+            intent.putExtra(EXTRA_SPEED_TEST, true);
+            if (!(context instanceof android.app.Activity)) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            context.startActivity(intent);
+        } catch (Exception e) {
+            AppErrorLogger.logError("UrlOpenHelper", "打开内置浏览器测速失败", e);
+        }
+    }
 }

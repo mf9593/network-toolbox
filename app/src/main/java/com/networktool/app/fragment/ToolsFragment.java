@@ -42,7 +42,7 @@ import com.networktool.app.activity.tool.RtspPlayerActivity;
 import com.networktool.app.activity.tool.RtspUrlGeneratorActivity;
 import com.networktool.app.activity.tool.SadpActivity;
 import com.networktool.app.activity.tool.SavedNetworkActivity;
-import com.networktool.app.activity.tool.SpeedTestActivity;
+import com.networktool.app.activity.tool.SuperAdminActivity;
 import com.networktool.app.activity.tool.TracerouteActivity;
 import com.networktool.app.activity.tool.WebDebugActivity;
 import com.networktool.app.activity.tool.WifiDatabaseActivity;
@@ -297,6 +297,7 @@ public class ToolsFragment extends Fragment
         system.add(new ToolItem("应用管理", R.drawable.ic_app_manager, "查看与导出已安装应用", this::onAppManager));
         system.add(new ToolItem("MAC 地址查询", R.drawable.ic_mac, "查询 MAC 厂商与地址信息", this::onMacQuery));
         system.add(new ToolItem("图标转换", R.drawable.ic_swap, "SVG/PNG 图标格式转换", this::onIconConverter));
+        system.add(new ToolItem("超级管理员", R.drawable.ic_key, "常见光猫超级管理员账号密码", this::onSuperAdmin));
         categories.add(new Category("系统与实验室", system));
 
         List<ToolItem> nativeSettings = new ArrayList<>();
@@ -640,7 +641,12 @@ public class ToolsFragment extends Fragment
     }
 
     private void onSpeedTest(ToolItem tool) {
-        open(SpeedTestActivity.class);
+        // 网络测速并入内置浏览器：打开测速网页（测速模式，菜单可切换测速网站）
+        com.networktool.app.util.UrlOpenHelper.openSpeedTest(requireContext());
+    }
+
+    private void onSuperAdmin(ToolItem tool) {
+        open(SuperAdminActivity.class);
     }
 
     private void onPing(ToolItem tool) {
