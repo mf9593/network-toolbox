@@ -638,7 +638,8 @@ public class OnvifUtil {
             if (text.contains("/")) {
                 String[] parts = text.split("/");
                 if (parts.length != 2) return hosts;
-                int ip = parseIpv4Number(parts[0]);
+                // 用 long 存 32 位地址：192.x 等首段 >= 128 的地址按有符号 int 会变成负数
+                long ip = parseIpv4Number(parts[0]);
                 int prefix;
                 try {
                     prefix = Integer.parseInt(parts[1].trim());
@@ -654,7 +655,7 @@ public class OnvifUtil {
                 long first = hostBits >= 2 ? network + 1 : network;
                 long last = hostBits >= 2 ? (network | (~mask & 0xFFFFFFFFL)) - 1 : network;
                 for (long v = first; v <= last; v++) {
-                    hosts.add(ipv4ToString((int) v));
+                    hosts.add(ipv4ToString(v));
                 }
                 return hosts;
             }
@@ -663,17 +664,18 @@ public class OnvifUtil {
             if (dash > 0) {
                 String left = text.substring(0, dash).trim();
                 String right = text.substring(dash + 1).trim();
-                int start = parseIpv4Number(left);
+                long start = parseIpv4Number(left);
                 if (start < 0 || right.isEmpty()) return hosts;
-                int end;
+                long end;
                 if (right.contains(".")) {
                     end = parseIpv4Number(right);
                 } else {
                     int lastOctet = parseIntOrMinusOne(right);
-                    end = (start & 0xFFFFFF00) | (lastOctet & 0xFF);
+                    if (lastOctet < 0 || lastOctet > 255) return hosts;
+                    end = (start & 0xFFFFFF00L) | (lastOctet & 0xFF);
                 }
                 if (end < 0 || end < start || end - start >= SUBNET_MAX_HOSTS) return hosts;
-                for (int v = start; v <= end; v++) hosts.add(ipv4ToString(v));
+                for (long v = start; v <= end; v++) hosts.add(ipv4ToString(v));
                 return hosts;
             }
             // 简写 192.168.2 / 192.168.2.* / 192.168.2.x
@@ -694,18 +696,19 @@ public class OnvifUtil {
                 return hosts;
             }
             // 单个 IP
-            int single = parseIpv4Number(text);
+            long single = parseIpv4Number(text);
             if (single >= 0) hosts.add(ipv4ToString(single));
         } catch (Exception ignored) {
         }
         return hosts;
     }
 
-    private static int parseIpv4Number(String s) {
+    /** 解析 IPv4 为 0..4294967295 的无符号数值；非法返回 -1 */
+    private static long parseIpv4Number(String s) {
         if (s == null) return -1;
         String[] parts = s.trim().split("\\.");
         if (parts.length != 4) return -1;
-        int value = 0;
+        long value = 0;
         for (String p : parts) {
             int n = parseIntOrMinusOne(p);
             if (n < 0 || n > 255) return -1;
@@ -725,7 +728,7 @@ public class OnvifUtil {
         }
     }
 
-    private static String ipv4ToString(int v) {
+    private static String ipv4ToString(long v) {
         return ((v >> 24) & 0xFF) + "." + ((v >> 16) & 0xFF) + "."
                 + ((v >> 8) & 0xFF) + "." + (v & 0xFF);
     }
