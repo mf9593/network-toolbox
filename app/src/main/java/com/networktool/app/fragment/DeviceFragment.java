@@ -98,6 +98,8 @@ public class DeviceFragment extends Fragment {
     private DeviceAdapter adapter;
     private final List<DeviceInfo> deviceList = new ArrayList<>();
     private final List<DeviceInfo> filteredDeviceList = new ArrayList<>();
+    /** 本次视图生命周期内是否触发过扫描（自动扫描关闭时用于区分「未扫描」和「没扫到」） */
+    private boolean hasScanned = false;
 
     private int ipVersionFilter = 0; // 0 = 全部（默认显示所有 IP 版本）
     private String protocolFilter = null;
@@ -158,7 +160,41 @@ public class DeviceFragment extends Fragment {
         updateSubnetButton();
         applyThemeColors();
         registerNetworkCallback();
-        startScan();
+        // 设置里可关闭「启动时自动扫描」：关闭时不再进页面就扫（避免扫描影响监控画面），
+        // 由用户点中间的「扫描设备」按钮或顶栏扫描按钮手动触发
+        if (isAutoScanEnabled(requireContext())) {
+            startScan();
+        } else {
+            isScanning = false;
+            scanStatus = "";
+            updateScanUi();
+            updateEmptyState();
+        }
+    }
+
+    /**
+     * 是否在进入设备页时自动扫描。
+     * 默认关闭：主动探测（ONVIF/SADP/端口扫描）可能干扰局域网里的摄像头等设备，
+     * 需要的用户可在「设置 → 网络与权限 → 启动时自动扫描」里打开。
+     */
+    public static boolean isAutoScanEnabled(Context context) {
+        if (context == null) return false;
+        try {
+            return context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+                    .getBoolean("auto_scan_device", false);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 写入「启动时自动扫描」设置（设置页开关调用） */
+    public static void setAutoScanEnabled(Context context, boolean enabled) {
+        if (context == null) return;
+        try {
+            context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+                    .edit().putBoolean("auto_scan_device", enabled).apply();
+        } catch (Exception ignored) {
+        }
     }
 
     /** 读取持久化的排序方式（默认按 IP） */
@@ -579,6 +615,8 @@ public class DeviceFragment extends Fragment {
     }
 
     private void startScan() {
+        // 无论实际结果如何都视为「已触发过扫描」：空状态据此区分「未扫描」和「没扫到」
+        hasScanned = true;
         boolean wired = isEthernetConnected();
         if (!NetworkUtils.isWifiConnected(requireContext()) && !wired) {
             isScanning = false;
@@ -994,6 +1032,12 @@ public class DeviceFragment extends Fragment {
                     ? status : status + " · " + scanRangeLabel);
             return;
         }
+        // 从未触发过扫描时不算「未发现」，只提示还没扫
+        if (!hasScanned && deviceList.isEmpty()) {
+            deviceSummary.setText("未扫描");
+            deviceSubtitle.setText("自动扫描已关闭 · " + getNetworkTypeLabel());
+            return;
+        }
         int count = filteredDeviceList.size();
         if (count > 0) {
             deviceSummary.setText(count + " 台设备");
@@ -1029,19 +1073,29 @@ public class DeviceFragment extends Fragment {
             emptyText.setText("设备扫描仅支持 WiFi 和有线网络");
             emptyHint.setText("请连接 WiFi 或插入有线网络");
             emptyAction.setText("打开网络设置");
+            ThemeManager.applyTonalButton(emptyAction);
+        } else if (!hasScanned && deviceList.isEmpty()) {
+            // 自动扫描关闭且还没手动扫过：引导用户手动触发
+            emptyText.setText("未扫描设备");
+            emptyHint.setText("启动时自动扫描已关闭，点击下方按钮开始扫描");
+            emptyAction.setText("扫描设备");
+            ThemeManager.applyPrimaryButton(emptyAction);
         } else if (!deviceList.isEmpty()
                 && (protocolFilter != null || subnetFilter != null || ipVersionFilter != 0)) {
             emptyText.setText("没有符合筛选条件的设备");
             emptyHint.setText("尝试切换或清除网段 / 协议筛选");
             emptyAction.setText("清除筛选");
+            ThemeManager.applyTonalButton(emptyAction);
         } else if (deviceList.isEmpty()) {
             emptyText.setText("未发现局域网设备");
             emptyHint.setText("确认手机与设备在同一局域网");
             emptyAction.setText("重新扫描");
+            ThemeManager.applyTonalButton(emptyAction);
         } else {
             emptyText.setText("没有符合筛选条件的设备");
             emptyHint.setText("尝试切换 IP 版本筛选");
             emptyAction.setText("查看全部");
+            ThemeManager.applyTonalButton(emptyAction);
         }
     }
 
@@ -1781,7 +1835,10 @@ public class DeviceFragment extends Fragment {
                 public void onAvailable(@NonNull Network network) {
                     if (getActivity() != null) {
                         getActivity().runOnUiThread(() -> {
-                            if (isAdded() && !isScanning) restartScan();
+                            // 自动扫描关闭且从未手动扫过时，网络恢复也不自动扫，
+                            // 只刷新空状态（按钮可用性随网络变化）
+                            if (isAdded() && !isScanning && hasScanned) restartScan();
+                            else if (isAdded() && !isScanning) updateEmptyState();
                         });
                     }
                 }

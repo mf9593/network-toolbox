@@ -60,14 +60,17 @@ public class SettingAdapter extends RecyclerView.Adapter<SettingAdapter.SectionV
 
         for (int i = 0; i < items.size(); i++) {
             SettingItem item = items.get(i);
+            // 开关类型用带 SwitchMaterial 的行布局，其它仍走普通行
             View row = LayoutInflater.from(holder.itemView.getContext())
-                    .inflate(R.layout.item_setting_row, holder.itemsContainer, false);
+                    .inflate(item.isSwitch()
+                                    ? R.layout.item_setting_switch_row
+                                    : R.layout.item_setting_row,
+                            holder.itemsContainer, false);
 
             MaterialCardView iconContainer = row.findViewById(R.id.iconContainer);
             ImageView icon = row.findViewById(R.id.iconImage);
             TextView title = row.findViewById(R.id.titleText);
             TextView subtitle = row.findViewById(R.id.subtitleText);
-            ImageView endIcon = row.findViewById(R.id.endIcon);
 
             iconContainer.setCardBackgroundColor(chipColor);
             icon.setImageResource(item.getIconResId());
@@ -83,14 +86,31 @@ public class SettingAdapter extends RecyclerView.Adapter<SettingAdapter.SectionV
                 subtitle.setVisibility(View.GONE);
             }
 
-            endIcon.setImageResource(item.getEndIconResId());
-            endIcon.setColorFilter(onSurfaceVariant, PorterDuff.Mode.SRC_IN);
+            if (item.isSwitch()) {
+                // 开关行：选中色跟随主题色；点击整行切换开关
+                com.google.android.material.switchmaterial.SwitchMaterial switchControl =
+                        row.findViewById(R.id.switchControl);
+                ThemeManager.applyChoiceTheme(switchControl, holder.itemView.getContext());
+                switchControl.setOnCheckedChangeListener(null);
+                switchControl.setChecked(item.isChecked());
+                switchControl.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                    item.setChecked(isChecked);
+                    if (item.getSwitchChangeListener() != null) {
+                        item.getSwitchChangeListener().onSwitchChanged(item, isChecked);
+                    }
+                });
+                row.setOnClickListener(v -> switchControl.toggle());
+            } else {
+                ImageView endIcon = row.findViewById(R.id.endIcon);
+                endIcon.setImageResource(item.getEndIconResId());
+                endIcon.setColorFilter(onSurfaceVariant, PorterDuff.Mode.SRC_IN);
 
-            row.setOnClickListener(v -> {
-                if (listener != null) {
-                    listener.onSettingClick(item);
-                }
-            });
+                row.setOnClickListener(v -> {
+                    if (listener != null) {
+                        listener.onSettingClick(item);
+                    }
+                });
+            }
             holder.itemsContainer.addView(row);
 
             if (i < items.size() - 1) {

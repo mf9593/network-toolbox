@@ -72,6 +72,12 @@ public class SettingsFragment extends Fragment implements SettingAdapter.OnSetti
         List<SettingItem> permissionItems = new ArrayList<>();
         permissionItems.add(new SettingItem("权限管理", "查看并管理应用权限",
                 R.drawable.ic_lock, R.drawable.ic_arrow_forward, this::onPermissionManager));
+        // 默认关闭：扫描的主动探测（ONVIF/SADP/端口）可能干扰局域网里的监控等设备
+        SettingItem autoScanItem = new SettingItem("启动时自动扫描", R.drawable.ic_scan,
+                DeviceFragment.isAutoScanEnabled(requireContext()),
+                this::onAutoScanChanged);
+        autoScanItem.setSubtitle("进入设备页立即扫描；关闭后需在设备页手动点击扫描");
+        permissionItems.add(autoScanItem);
         sections.add(new SettingSection("网络与权限", permissionItems));
 
         List<SettingItem> appearanceItems = new ArrayList<>();
@@ -174,6 +180,14 @@ public class SettingsFragment extends Fragment implements SettingAdapter.OnSetti
 
     private void onPermissionManager(SettingItem setting) {
         startActivity(new Intent(requireContext(), PermissionManagerActivity.class));
+    }
+
+    /** 启动时自动扫描开关：默认关，避免扫描影响局域网里的监控画面 */
+    private void onAutoScanChanged(SettingItem setting, boolean enabled) {
+        if (!isAdded()) return;
+        DeviceFragment.setAutoScanEnabled(requireContext(), enabled);
+        showToast(enabled ? "已开启：进入设备页将自动扫描"
+                : "已关闭：进入设备页需手动点击扫描");
     }
 
     private void onDeviceInfo(SettingItem setting) {
