@@ -308,6 +308,32 @@ public class ThemeManager {
     }
 
     /**
+     * 应用主题色到「大开关按钮」：开启=主题色实底+反色文字/对勾图标，
+     * 关闭=淡主题底+主题色文字/叉号图标。用于自动扫描等开关类设置。
+     */
+    public static void applyToggleButton(com.google.android.material.button.MaterialButton button,
+                                         boolean checked) {
+        if (button == null) return;
+        if (checked) {
+            int color = getThemeColor();
+            int contrast = getContrastColor(color);
+            button.setBackgroundTintList(ColorStateList.valueOf(color));
+            button.setTextColor(contrast);
+            button.setIconTint(ColorStateList.valueOf(contrast));
+            button.setIconResource(com.networktool.app.R.drawable.ic_check);
+        } else {
+            int accent = getAccessibleThemeColor(button.getContext());
+            int background = blendColorWithBase(accent,
+                    isDarkTheme() ? 0xFF1D2124 : 0xFFFFFFFF,
+                    isDarkTheme() ? 60 : 34);
+            button.setBackgroundTintList(ColorStateList.valueOf(background));
+            button.setTextColor(accent);
+            button.setIconTint(ColorStateList.valueOf(accent));
+            button.setIconResource(com.networktool.app.R.drawable.ic_close);
+        }
+    }
+
+    /**
      * 输入框跟随主题色：Material3 的 OutlinedBox 默认取主题里静态的 colorPrimary，
      * 用户切换主题色后描边和光标还是旧颜色，所以这里按运行时主题色重刷一遍。
      */

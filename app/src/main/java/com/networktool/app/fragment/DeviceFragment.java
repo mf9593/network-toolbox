@@ -1684,12 +1684,15 @@ public class DeviceFragment extends Fragment {
         SharedPreferences prefs = requireContext().getSharedPreferences(
                 "app_settings", Context.MODE_PRIVATE);
 
-        // 启动时自动扫描开关（与 设置 → 网络与权限 里的开关同一个存储）
-        com.google.android.material.switchmaterial.SwitchMaterial autoScanSwitch =
-                dialogView.findViewById(R.id.autoScanSwitch);
-        if (autoScanSwitch != null) {
-            ThemeManager.applyChoiceTheme(autoScanSwitch, requireContext());
-            autoScanSwitch.setChecked(isAutoScanEnabled(requireContext()));
+        // 启动时自动扫描：大按钮开关（与 设置 → 网络与权限 里的开关同一个存储）
+        MaterialButton autoScanToggle = dialogView.findViewById(R.id.autoScanToggle);
+        final boolean[] autoScanState = { isAutoScanEnabled(requireContext()) };
+        if (autoScanToggle != null) {
+            renderAutoScanToggle(autoScanToggle, autoScanState[0]);
+            autoScanToggle.setOnClickListener(v -> {
+                autoScanState[0] = !autoScanState[0];
+                renderAutoScanToggle(autoScanToggle, autoScanState[0]);
+            });
         }
 
         // 速度/模式跟排序、筛选弹窗用同一套选项行：点一下立刻有勾，
@@ -1736,7 +1739,7 @@ public class DeviceFragment extends Fragment {
                     .putString("scan_speed", newSpeed)
                     .putString("scan_mode", newMode)
                     .apply();
-            boolean autoScan = autoScanSwitch != null && autoScanSwitch.isChecked();
+            boolean autoScan = autoScanState[0];
             setAutoScanEnabled(requireContext(), autoScan);
             TitlePriorityConfig.saveOrder(requireContext(), priorityOrder);
             dialog.dismiss();
@@ -1755,6 +1758,13 @@ public class DeviceFragment extends Fragment {
         // 滚到底再往上拖只会继续滚内容，不会把弹窗关掉
         BottomSheetHelper.makeExpandable(dialog, 16);
         dialog.show();
+    }
+
+    /** 渲染扫描设置里的「启动时自动扫描」大按钮：开启=主题色实底，关闭=淡主题底 */
+    private void renderAutoScanToggle(MaterialButton button, boolean enabled) {
+        if (button == null) return;
+        button.setText(enabled ? "启动时自动扫描：已开启" : "启动时自动扫描：已关闭");
+        ThemeManager.applyToggleButton(button, enabled);
     }
 
     /** 扫描速度的可选项。key 必须和 {@link ScanSpeedConfig} 里的常量一致。 */

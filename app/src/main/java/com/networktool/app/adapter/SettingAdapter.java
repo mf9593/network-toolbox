@@ -87,19 +87,23 @@ public class SettingAdapter extends RecyclerView.Adapter<SettingAdapter.SectionV
             }
 
             if (item.isSwitch()) {
-                // 开关行：选中色跟随主题色；点击整行切换开关
-                com.google.android.material.switchmaterial.SwitchMaterial switchControl =
+                // 大按钮开关：整行/按钮点击切换，状态文字与配色走 ThemeManager.applyToggleButton
+                com.google.android.material.button.MaterialButton switchControl =
                         row.findViewById(R.id.switchControl);
-                ThemeManager.applyChoiceTheme(switchControl, holder.itemView.getContext());
-                switchControl.setOnCheckedChangeListener(null);
-                switchControl.setChecked(item.isChecked());
-                switchControl.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                    item.setChecked(isChecked);
+                switchControl.setText(item.isChecked()
+                        ? "已开启 · 点击关闭" : "已关闭 · 点击开启");
+                ThemeManager.applyToggleButton(switchControl, item.isChecked());
+                switchControl.setOnClickListener(v -> {
+                    boolean newState = !item.isChecked();
+                    item.setChecked(newState);
+                    switchControl.setText(newState
+                            ? "已开启 · 点击关闭" : "已关闭 · 点击开启");
+                    ThemeManager.applyToggleButton(switchControl, newState);
                     if (item.getSwitchChangeListener() != null) {
-                        item.getSwitchChangeListener().onSwitchChanged(item, isChecked);
+                        item.getSwitchChangeListener().onSwitchChanged(item, newState);
                     }
                 });
-                row.setOnClickListener(v -> switchControl.toggle());
+                row.setOnClickListener(v -> switchControl.performClick());
             } else {
                 ImageView endIcon = row.findViewById(R.id.endIcon);
                 endIcon.setImageResource(item.getEndIconResId());
