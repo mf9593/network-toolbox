@@ -99,6 +99,8 @@ public class RtspPlayerActivity extends AppCompatActivity {
     // 播放状态
     private boolean isPlaying = false;
     private boolean isFullscreen = false;
+    /** 从 ONVIF/SADP/地址生成器带着 RTSP 地址进入：返回直接回到来源页，不落回输入页 */
+    private boolean openedWithUrl = false;
     /** 用户手动退出全屏后，不再自动进入 */
     private boolean autoFullscreenCancelled = false;
     private boolean isControlsVisible = false;
@@ -137,6 +139,9 @@ public class RtspPlayerActivity extends AppCompatActivity {
         if (TextUtils.isEmpty(streamUrl) && !TextUtils.isEmpty(subStreamUrl)) {
             streamUrl = subStreamUrl;
         }
+        // 带地址进入 = 别的页面要播这个流，返回应该回到来源页；
+        // 只有从工具页直接进（无地址）才把「输入页」当作首页
+        openedWithUrl = !TextUtils.isEmpty(streamUrl);
 
         try {
             initViews();
@@ -1307,8 +1312,9 @@ public class RtspPlayerActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
-        // 正在播放时，返回键先回到 RTSP 输入页（取消全屏 → 退出播放），
-        // 再按一次才真正离开页面；之前是直接结束 Activity，看起来就像“返回跳到了主页”。
+        // 正在播放时：带地址进入（ONVIF/SADP/地址生成器）直接结束，回到来源页；
+        // 从工具页直接进（无地址）先回到 RTSP 输入页（取消全屏 → 退出播放），
+        // 再按一次才真正离开页面。
         boolean playingView = playerContainer != null
                 && playerContainer.getVisibility() == View.VISIBLE
                 && (inputLayout == null || inputLayout.getVisibility() != View.VISIBLE);
@@ -1317,6 +1323,10 @@ public class RtspPlayerActivity extends AppCompatActivity {
                 toggleFullscreen();
             }
             releasePlayer();
+            if (openedWithUrl) {
+                finish();
+                return;
+            }
             showInputPage();
             return;
         }
