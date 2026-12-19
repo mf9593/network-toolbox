@@ -19,6 +19,15 @@
 - 修复有线网络下 ONVIF / SADP 搜索不到设备：按有线、WiFi 网络分别绑定 socket 并行探测，SADP 额外补发定向广播
 - 设备页扫描（LanScanManager）的 ONVIF / IPv6 ONVIF / SADP 发现同样按网络绑定探测，有线网段也能扫到摄像头
 - 新增「启动时自动扫描」设置开关（默认关闭）：进入设备页不再自动扫描，需要时点页面中间的「扫描设备」按钮手动触发，避免扫描探测影响局域网里的监控等设备；开启后恢复进入页面即扫描
+- ONVIF 更多功能修复与实测（修改 OSD / 网络配置 / 同步时间 / 视频配置等）：
+  - 修复修改 OSD 的 SetOSD 请求 XML 结构错误（TextString 重复、颜色元素位置不对），OSD 配置解析兼容标准 `OSDs` 元素并优先编辑文字型 OSD
+  - 修复 GetOSDs / CreateOSD / SetOSD / DeleteOSD 请求缺少 `<soap:Body>` 包装导致设备返回 400 的问题
+  - 修复 GetVideoSourceConfigurations 解析：兼容标准的 `Configurations` 元素（之前只认 `VideoSourceConfiguration`，导致拿不到视频源 Token）
+  - 修复 SetVideoSourceConfigurations 请求结构（去掉多余包装层）
+  - 修复 SetNetworkInterfaces 多余 `<tt:Enabled>` 元素（严格设备会判为非法参数）
+  - 修改网络配置时 DNS 输入框现在真正通过标准 SetDNS 下发给设备
+  - 同步时间改为先读取设备当前时区再回填（不再硬编码 CST-8）
+  - 修复 OSD 弹窗文字颜色不跟随主题的问题
 
 ## 版本 2.1.6
 **更新时间：2026年11月29日**

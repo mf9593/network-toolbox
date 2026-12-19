@@ -783,6 +783,29 @@ public class OnvifUtil {
 
     public static String setSystemDateAndTime(String serviceUrl, String username, String password, String utcDateTime) {
         try {
+            // 时区回填设备当前设置，避免硬编码 CST-8 覆盖非东八区的设备；
+            // 读取失败时才回退 CST-8
+            String tz = "CST-8";
+            try {
+                String current = getSystemDateAndTime(serviceUrl, username, password);
+                if (current != null) {
+                    DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+                    factory.setNamespaceAware(true);
+                    Document doc = factory.newDocumentBuilder().parse(
+                            new InputSource(new ByteArrayInputStream(current.getBytes(StandardCharsets.UTF_8))));
+                    NodeList tzNodes = doc.getElementsByTagNameNS(NS_SCHEMA, "TZ");
+                    if (tzNodes.getLength() == 0) tzNodes = doc.getElementsByTagName("TZ");
+                    if (tzNodes.getLength() > 0) {
+                        String deviceTz = tzNodes.item(0).getTextContent();
+                        if (deviceTz != null && !deviceTz.trim().isEmpty()) {
+                            tz = deviceTz.trim();
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "读取设备时区失败，使用默认 CST-8: " + e.getMessage());
+            }
+
             // 解析UTC时间字符串 (格式: 2024-01-15T10:30:00Z)
             String[] parts = utcDateTime.replace("Z", "").split("T");
             String[] dateParts = parts[0].split("-");
@@ -792,7 +815,7 @@ public class OnvifUtil {
                 "<tds:SetSystemDateAndTime>" +
                 "<tds:DateTimeType>Manual</tds:DateTimeType>" +
                 "<tds:DaylightSavings>false</tds:DaylightSavings>" +
-                "<tds:TimeZone><tt:TZ>CST-8</tt:TZ></tds:TimeZone>" +
+                "<tds:TimeZone><tt:TZ>" + escapeXml(tz) + "</tt:TZ></tds:TimeZone>" +
                 "<tds:UTCDateTime>" +
                 "<tt:Time><tt:Hour>" + timeParts[0] + "</tt:Hour><tt:Minute>" + timeParts[1] + "</tt:Minute><tt:Second>" + timeParts[2] + "</tt:Second></tt:Time>" +
                 "<tt:Date><tt:Year>" + dateParts[0] + "</tt:Year><tt:Month>" + dateParts[1] + "</tt:Month><tt:Day>" + dateParts[2] + "</tt:Day></tt:Date>" +
@@ -962,11 +985,12 @@ public class OnvifUtil {
                                               String subnetMask, String gateway) {
         try {
             int prefixLength = subnetMaskToPrefixLength(subnetMask);
+            // 注意：SetNetworkInterfaces 的 NetworkInterface(tt:NetworkInterfaceSetConfiguration)
+            // 只接受 Link/MTU/IPv4/Extension 子元素，没有 Enabled——多发会被严格校验的设备判为非法参数
             String soapBody = "<soap:Body>" +
                 "<tds:SetNetworkInterfaces>" +
                 "<tds:InterfaceToken>" + interfaceToken + "</tds:InterfaceToken>" +
                 "<tds:NetworkInterface>" +
-                "<tt:Enabled>true</tt:Enabled>" +
                 "<tt:IPv4>" +
                 "<tt:Enabled>true</tt:Enabled>" +
                 "<tt:Manual>" +
@@ -1669,14 +1693,14 @@ public class OnvifUtil {
                 } catch (Exception ignored) {}
             }
 
+            // ONVIF Media 标准：请求里的元素名就是 Configurations（tt:VideoSourceConfiguration 类型），
+            // 直接带 token 属性，没有额外的 VideoSourceConfiguration 包装层
             String soapBody = "<soap:Body>" +
                 "<trt:SetVideoSourceConfigurations>" +
-                "<trt:Configurations>" +
-                "<trt:VideoSourceConfiguration token=\"" + escapeXml(configToken) + "\">" +
-                "<tt:Name>" + name + "</tt:Name>" +
-                "<tt:SourceToken>" + sourceToken + "</tt:SourceToken>" +
+                "<trt:Configurations token=\"" + escapeXml(configToken) + "\">" +
+                "<tt:Name>" + escapeXml(name) + "</tt:Name>" +
+                "<tt:SourceToken>" + escapeXml(sourceToken) + "</tt:SourceToken>" +
                 "<tt:Bounds x=\"" + x + "\" y=\"" + y + "\" width=\"" + width + "\" height=\"" + height + "\"/>" +
-                "</trt:VideoSourceConfiguration>" +
                 "</trt:Configurations>" +
                 "<trt:ForcePersistence>true</trt:ForcePersistence>" +
                 "</trt:SetVideoSourceConfigurations>" +
@@ -1692,6 +1716,11 @@ public class OnvifUtil {
     /**
      * 解析VideoSourceConfiguration列表，提取每个配置的token、Name、SourceToken、Bounds
      *
+     * <p>ONVIF Media 标准响应里元素名是 {@code Configurations}（类型为
+     * tt:VideoSourceConfiguration，可重复出现），例如：
+     * {@code <trt:Configurations token="VideoSourceMain"><tt:Name>...</tt:Name>...}。
+     * 个别设备会写成 VideoSourceConfiguration，因此两种元素名都认。</p>
+     *
      * @return List<String[]> 每个元素为 [token, name, sourceToken, bounds]
      */
     public static List<String[]> parseVideoSourceConfigurations(String response) {
@@ -1699,47 +1728,47 @@ public class OnvifUtil {
         if (response == null || response.isEmpty()) return configs;
 
         try {
-            // 匹配每个VideoSourceConfiguration元素
-            java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(
-                "<trt:VideoSourceConfiguration[^>]*token=\"([^\"]+)\"[^>]*>(.*?)</trt:VideoSourceConfiguration>",
-                java.util.regex.Pattern.DOTALL);
-            java.util.regex.Matcher matcher = pattern.matcher(response);
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(true);
+            Document doc = factory.newDocumentBuilder().parse(new InputSource(
+                    new ByteArrayInputStream(response.getBytes(StandardCharsets.UTF_8))));
 
-            while (matcher.find()) {
-                String token = matcher.group(1);
-                String content = matcher.group(2);
+            NodeList nodes = doc.getElementsByTagNameNS("*", "Configurations");
+            if (nodes.getLength() == 0) {
+                nodes = doc.getElementsByTagNameNS("*", "VideoSourceConfiguration");
+            }
+            for (int i = 0; i < nodes.getLength(); i++) {
+                Element node = (Element) nodes.item(i);
+                String token = node.getAttribute("token");
+                if (token == null || token.isEmpty()) continue;
 
-                // 提取Name
-                String name = "";
-                java.util.regex.Matcher nameMatcher = java.util.regex.Pattern.compile(
-                    "<tt:Name>([^<]*)</tt:Name>").matcher(content);
-                if (nameMatcher.find()) {
-                    name = nameMatcher.group(1);
-                }
-
-                // 提取SourceToken
-                String sourceToken = "";
-                java.util.regex.Matcher sourceMatcher = java.util.regex.Pattern.compile(
-                    "<tt:SourceToken>([^<]*)</tt:SourceToken>").matcher(content);
-                if (sourceMatcher.find()) {
-                    sourceToken = sourceMatcher.group(1);
-                }
-
-                // 提取Bounds
+                String name = getXmlNodeText(node, "Name");
+                String sourceToken = getXmlNodeText(node, "SourceToken");
                 String bounds = "";
-                java.util.regex.Matcher boundsMatcher = java.util.regex.Pattern.compile(
-                    "<tt:Bounds[^>]*x=\"([^\"]+)\"[^>]*y=\"([^\"]+)\"[^>]*width=\"([^\"]+)\"[^>]*height=\"([^\"]+)\"").matcher(content);
-                if (boundsMatcher.find()) {
-                    bounds = boundsMatcher.group(1) + "," + boundsMatcher.group(2) + ","
-                           + boundsMatcher.group(3) + "," + boundsMatcher.group(4);
+                NodeList boundsNodes = node.getElementsByTagNameNS("*", "Bounds");
+                if (boundsNodes.getLength() > 0) {
+                    Element b = (Element) boundsNodes.item(0);
+                    bounds = b.getAttribute("x") + "," + b.getAttribute("y") + ","
+                            + b.getAttribute("width") + "," + b.getAttribute("height");
                 }
-
                 configs.add(new String[]{token, name, sourceToken, bounds});
             }
         } catch (Exception e) {
             Log.e(TAG, "解析VideoSourceConfiguration失败: " + e.getMessage(), e);
         }
         return configs;
+    }
+
+    /** 读取节点下第一个指定本地名的元素文本，不存在返回空串 */
+    private static String getXmlNodeText(Element parent, String localName) {
+        try {
+            NodeList list = parent.getElementsByTagNameNS("*", localName);
+            if (list.getLength() > 0 && list.item(0).getTextContent() != null) {
+                return list.item(0).getTextContent().trim();
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
     }
 
     // ==================== OSD 操作 ====================
@@ -1750,7 +1779,8 @@ public class OnvifUtil {
     public static String getOSDs(String serviceUrl, String username, String password) {
         try {
             String mediaUrl = resolveMediaServiceUrl(serviceUrl, username, password);
-            String soapBody = "<GetOSDs xmlns=\"http://www.onvif.org/ver10/media/wsdl\"/>";
+            // 必须带 <soap:Body> 包装，设备严格校验 SOAP 结构（缺了会直接 400）
+            String soapBody = "<soap:Body><GetOSDs xmlns=\"http://www.onvif.org/ver10/media/wsdl\"/></soap:Body>";
             String soapEnvelope = buildSoapEnvelope(soapBody, username, password);
             return sendSoapRequest(mediaUrl, soapEnvelope, username, password);
         } catch (Exception e) {
@@ -1780,29 +1810,30 @@ public class OnvifUtil {
         try {
             String mediaUrl = resolveMediaServiceUrl(serviceUrl, username, password);
 
-            StringBuilder osdXml = new StringBuilder();
-            osdXml.append("<SetOSD xmlns=\"http://www.onvif.org/ver10/media/wsdl\">");
-            osdXml.append("<OSD token=\"").append(escapeXml(osdToken)).append("\">");
-            osdXml.append("<VideoSourceConfigurationToken>").append(escapeXml(videoSourceToken)).append("</VideoSourceConfigurationToken>");
-            osdXml.append("<Type>Text</Type>");
-            osdXml.append("<Position>");
-            osdXml.append("<Type>Custom</Type>");
-            osdXml.append("<Pos x=\"").append(positionX).append("\" y=\"").append(positionY).append("\"/>");
-            osdXml.append("</Position>");
-            osdXml.append("<TextString>");
-            osdXml.append("<Type>Plain</Type>");
-            osdXml.append("<PlainText>").append(escapeXml(text)).append("</PlainText>");
-            osdXml.append("</TextString>");
+            // 按 ONVIF schema：FontSize 是 TextString 的子元素，只能出现一个 TextString；
+            // 文字颜色应使用 FontColor(OSDColor)，结构复杂且 UI 未提供输入，这里不再发送，
+            // 避免生成 schema 外的非法元素导致设备拒绝整个请求
+            StringBuilder textString = new StringBuilder();
+            textString.append("<tt:TextString>");
+            textString.append("<tt:Type>Plain</tt:Type>");
+            textString.append("<tt:PlainText>").append(escapeXml(text)).append("</tt:PlainText>");
             if (fontSize != null && !fontSize.isEmpty()) {
-                osdXml.append("<TextString>");
-                osdXml.append("<FontSize>").append(fontSize).append("</FontSize>");
-                osdXml.append("</TextString>");
+                textString.append("<tt:FontSize>").append(escapeXml(fontSize)).append("</tt:FontSize>");
             }
-            if (fontColor != null && !fontColor.isEmpty()) {
-                osdXml.append("<TextColor Color=\"").append(escapeXml(fontColor)).append("\"/>");
-            }
-            osdXml.append("</OSD>");
-            osdXml.append("</SetOSD>");
+            textString.append("</tt:TextString>");
+
+            StringBuilder osdXml = new StringBuilder();
+            osdXml.append("<soap:Body><trt:SetOSD>");
+            osdXml.append("<trt:OSD token=\"").append(escapeXml(osdToken)).append("\">");
+            osdXml.append("<tt:VideoSourceConfigurationToken>").append(escapeXml(videoSourceToken)).append("</tt:VideoSourceConfigurationToken>");
+            osdXml.append("<tt:Type>Text</tt:Type>");
+            osdXml.append("<tt:Position>");
+            osdXml.append("<tt:Type>Custom</tt:Type>");
+            osdXml.append("<tt:Pos x=\"").append(positionX).append("\" y=\"").append(positionY).append("\"/>");
+            osdXml.append("</tt:Position>");
+            osdXml.append(textString);
+            osdXml.append("</trt:OSD>");
+            osdXml.append("</trt:SetOSD></soap:Body>");
 
             String soapEnvelope = buildSoapEnvelope(osdXml.toString(), username, password);
             return sendSoapRequest(mediaUrl, soapEnvelope, username, password);
@@ -1822,20 +1853,20 @@ public class OnvifUtil {
             String mediaUrl = resolveMediaServiceUrl(serviceUrl, username, password);
 
             StringBuilder osdXml = new StringBuilder();
-            osdXml.append("<CreateOSD xmlns=\"http://www.onvif.org/ver10/media/wsdl\">");
-            osdXml.append("<OSD>");
-            osdXml.append("<VideoSourceConfigurationToken>").append(escapeXml(videoSourceToken)).append("</VideoSourceConfigurationToken>");
-            osdXml.append("<Type>Text</Type>");
-            osdXml.append("<Position>");
-            osdXml.append("<Type>Custom</Type>");
-            osdXml.append("<Pos x=\"").append(positionX).append("\" y=\"").append(positionY).append("\"/>");
-            osdXml.append("</Position>");
-            osdXml.append("<TextString>");
-            osdXml.append("<Type>Plain</Type>");
-            osdXml.append("<PlainText>").append(escapeXml(text)).append("</PlainText>");
-            osdXml.append("</TextString>");
-            osdXml.append("</OSD>");
-            osdXml.append("</CreateOSD>");
+            osdXml.append("<soap:Body><trt:CreateOSD>");
+            osdXml.append("<trt:OSD>");
+            osdXml.append("<tt:VideoSourceConfigurationToken>").append(escapeXml(videoSourceToken)).append("</tt:VideoSourceConfigurationToken>");
+            osdXml.append("<tt:Type>Text</tt:Type>");
+            osdXml.append("<tt:Position>");
+            osdXml.append("<tt:Type>Custom</tt:Type>");
+            osdXml.append("<tt:Pos x=\"").append(positionX).append("\" y=\"").append(positionY).append("\"/>");
+            osdXml.append("</tt:Position>");
+            osdXml.append("<tt:TextString>");
+            osdXml.append("<tt:Type>Plain</tt:Type>");
+            osdXml.append("<tt:PlainText>").append(escapeXml(text)).append("</tt:PlainText>");
+            osdXml.append("</tt:TextString>");
+            osdXml.append("</trt:OSD>");
+            osdXml.append("</trt:CreateOSD></soap:Body>");
 
             String soapEnvelope = buildSoapEnvelope(osdXml.toString(), username, password);
             return sendSoapRequest(mediaUrl, soapEnvelope, username, password);
@@ -1851,9 +1882,9 @@ public class OnvifUtil {
     public static String deleteOSD(String serviceUrl, String username, String password, String osdToken) {
         try {
             String mediaUrl = resolveMediaServiceUrl(serviceUrl, username, password);
-            String soapBody = "<DeleteOSD xmlns=\"http://www.onvif.org/ver10/media/wsdl\">" +
-                    "<OSDToken>" + escapeXml(osdToken) + "</OSDToken>" +
-                    "</DeleteOSD>";
+            String soapBody = "<soap:Body><trt:DeleteOSD>" +
+                    "<trt:OSDToken>" + escapeXml(osdToken) + "</trt:OSDToken>" +
+                    "</trt:DeleteOSD></soap:Body>";
             String soapEnvelope = buildSoapEnvelope(soapBody, username, password);
             return sendSoapRequest(mediaUrl, soapEnvelope, username, password);
         } catch (Exception e) {
@@ -1981,12 +2012,11 @@ public class OnvifUtil {
             }
 
             if (useDhcp) {
-                // DHCP模式
+                // DHCP模式（NetworkInterface 下没有 Enabled 子元素，见 setNetworkInterfaces 注释）
                 String soapBody = "<soap:Body>" +
                     "<tds:SetNetworkInterfaces>" +
                     "<tds:InterfaceToken>" + interfaceToken + "</tds:InterfaceToken>" +
                     "<tds:NetworkInterface>" +
-                    "<tt:Enabled>true</tt:Enabled>" +
                     "<tt:IPv4>" +
                     "<tt:Enabled>true</tt:Enabled>" +
                     "<tt:DHCP>true</tt:DHCP>" +
@@ -2001,6 +2031,30 @@ public class OnvifUtil {
             }
         } catch (Exception e) {
             Log.e(TAG, "设置网络配置失败: " + e.getMessage(), e);
+            return null;
+        }
+    }
+
+    /**
+     * 设置DNS（SetDNS，标准设备服务操作）。
+     * 修改网络配置时界面上收集了 DNS 输入，这里真正把它发给设备。
+     */
+    public static String setDNS(String serviceUrl, String username, String password, String dns) {
+        try {
+            if (dns == null || dns.trim().isEmpty()) return null;
+            String soapBody = "<soap:Body>" +
+                "<tds:SetDNS>" +
+                "<tds:FromDHCP>false</tds:FromDHCP>" +
+                "<tds:DNSManual>" +
+                "<tt:Type>IPv4</tt:Type>" +
+                "<tt:IPv4Address>" + escapeXml(dns.trim()) + "</tt:IPv4Address>" +
+                "</tds:DNSManual>" +
+                "</tds:SetDNS>" +
+                "</soap:Body>";
+            String envelope = buildSoapEnvelope(soapBody, username, password);
+            return sendSoapRequest(serviceUrl, envelope, username, password);
+        } catch (Exception e) {
+            Log.e(TAG, "设置DNS失败: " + e.getMessage(), e);
             return null;
         }
     }

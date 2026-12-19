@@ -1015,36 +1015,57 @@ public class OnvifActivity extends AppCompatActivity {
                     videoSourceToken = videoSources.get(0)[0]; // token
                 }
 
-                // 解析OSD配置
+                // 解析OSD配置：标准响应元素是 <trt:OSDs token="...">（可多个），
+                // 优先取 Plain 文字型 OSD（时间/日期型不能改成任意文字）
                 String osdToken = null;
                 String currentText = "";
                 float currentX = -0.8f;
                 float currentY = -0.8f;
 
                 try {
-                    // 简单XML解析获取OSD信息
-                    org.w3c.dom.Document doc = javax.xml.parsers.DocumentBuilderFactory.newInstance()
-                            .newDocumentBuilder()
+                    javax.xml.parsers.DocumentBuilderFactory osdFactory =
+                            javax.xml.parsers.DocumentBuilderFactory.newInstance();
+                    // 必须开启命名空间感知，getElementsByTagNameNS 才能按本地名匹配带前缀的元素
+                    osdFactory.setNamespaceAware(true);
+                    org.w3c.dom.Document doc = osdFactory.newDocumentBuilder()
                             .parse(new org.xml.sax.InputSource(new java.io.StringReader(osdResponse)));
-                    org.w3c.dom.NodeList osdNodes = doc.getElementsByTagNameNS("*", "OSD");
-                    if (osdNodes.getLength() > 0) {
-                        org.w3c.dom.Element osdElem = (org.w3c.dom.Element) osdNodes.item(0);
-                        osdToken = osdElem.getAttribute("token");
+                    org.w3c.dom.NodeList osdNodes = doc.getElementsByTagNameNS("*", "OSDs");
+                    if (osdNodes.getLength() == 0) {
+                        osdNodes = doc.getElementsByTagNameNS("*", "OSD");
+                    }
+                    org.w3c.dom.Element chosen = null;
+                    for (int i = 0; i < osdNodes.getLength(); i++) {
+                        org.w3c.dom.Element candidate = (org.w3c.dom.Element) osdNodes.item(i);
+                        org.w3c.dom.NodeList textNodes = candidate.getElementsByTagNameNS("*", "PlainText");
+                        if (textNodes.getLength() > 0) {
+                            chosen = candidate;
+                            break;
+                        }
+                    }
+                    if (chosen == null && osdNodes.getLength() > 0) {
+                        chosen = (org.w3c.dom.Element) osdNodes.item(0);
+                    }
+                    if (chosen != null) {
+                        osdToken = chosen.getAttribute("token");
 
                         // 获取文字内容
-                        org.w3c.dom.NodeList textNodes = osdElem.getElementsByTagNameNS("*", "PlainText");
+                        org.w3c.dom.NodeList textNodes = chosen.getElementsByTagNameNS("*", "PlainText");
                         if (textNodes.getLength() > 0) {
-                            currentText = textNodes.item(0).getTextContent();
+                            currentText = textNodes.item(0).getTextContent().trim();
                         }
 
-                        // 获取位置
-                        org.w3c.dom.NodeList posNodes = osdElem.getElementsByTagNameNS("*", "Pos");
+                        // 获取位置（Position/Type=Custom 时带 Pos x,y；枚举位置没有 Pos 用默认值）
+                        org.w3c.dom.NodeList posNodes = chosen.getElementsByTagNameNS("*", "Pos");
                         if (posNodes.getLength() > 0) {
                             org.w3c.dom.Element posElem = (org.w3c.dom.Element) posNodes.item(0);
                             String xStr = posElem.getAttribute("x");
                             String yStr = posElem.getAttribute("y");
-                            if (xStr != null && !xStr.isEmpty()) currentX = Float.parseFloat(xStr);
-                            if (yStr != null && !yStr.isEmpty()) currentY = Float.parseFloat(yStr);
+                            try {
+                                if (xStr != null && !xStr.isEmpty()) currentX = Float.parseFloat(xStr);
+                            } catch (NumberFormatException ignored) {}
+                            try {
+                                if (yStr != null && !yStr.isEmpty()) currentY = Float.parseFloat(yStr);
+                            } catch (NumberFormatException ignored) {}
                         }
                     }
                 } catch (Exception e) {
@@ -1081,12 +1102,13 @@ public class OnvifActivity extends AppCompatActivity {
         android.widget.LinearLayout layout = new android.widget.LinearLayout(this);
         layout.setOrientation(android.widget.LinearLayout.VERTICAL);
         layout.setPadding(32, 24, 32, 24);
+        int labelColor = com.networktool.app.util.ThemeManager.getOnSurfaceVariantColor(this);
 
         // 文字输入
         TextView textLabel = new TextView(this);
         textLabel.setText("OSD文字内容");
         textLabel.setTextSize(14);
-        textLabel.setTextColor(getColor(android.R.color.tab_indicator_text));
+        textLabel.setTextColor(labelColor);
         layout.addView(textLabel);
 
         android.widget.EditText textInput = new android.widget.EditText(this);
@@ -1101,7 +1123,7 @@ public class OnvifActivity extends AppCompatActivity {
         xLabel.setText("水平位置 (-1.0左 ~ 1.0右)");
         xLabel.setTextSize(14);
         xLabel.setPadding(0, 16, 0, 0);
-        xLabel.setTextColor(getColor(android.R.color.tab_indicator_text));
+        xLabel.setTextColor(labelColor);
         layout.addView(xLabel);
 
         android.widget.EditText xInput = new android.widget.EditText(this);
@@ -1116,7 +1138,7 @@ public class OnvifActivity extends AppCompatActivity {
         yLabel.setText("垂直位置 (-1.0下 ~ 1.0上)");
         yLabel.setTextSize(14);
         yLabel.setPadding(0, 16, 0, 0);
-        yLabel.setTextColor(getColor(android.R.color.tab_indicator_text));
+        yLabel.setTextColor(labelColor);
         layout.addView(yLabel);
 
         android.widget.EditText yInput = new android.widget.EditText(this);
@@ -1131,7 +1153,7 @@ public class OnvifActivity extends AppCompatActivity {
         hintText.setText("提示：若设备无OSD配置，将自动创建新的OSD");
         hintText.setTextSize(12);
         hintText.setPadding(0, 16, 0, 0);
-        hintText.setTextColor(getColor(android.R.color.tab_indicator_text));
+        hintText.setTextColor(labelColor);
         layout.addView(hintText);
 
         new com.networktool.app.util.ThemedAlertDialogBuilder(this)
@@ -1164,13 +1186,17 @@ public class OnvifActivity extends AppCompatActivity {
      */
     private void applyOsdConfig(OnvifDevice device, String osdToken, String videoSourceToken,
                                  String text, float x, float y) {
+        if (videoSourceToken == null || videoSourceToken.isEmpty()) {
+            Toast.makeText(this, "未获取到视频源 Token，无法设置 OSD", Toast.LENGTH_LONG).show();
+            return;
+        }
         executorService.execute(() -> {
             try {
                 String result;
                 if (osdToken != null && !osdToken.isEmpty()) {
                     // 已有OSD，更新配置
                     result = OnvifUtil.setOSD(device.getServiceUrl(), device.getUsername(), device.getPassword(),
-                            osdToken, videoSourceToken, text, x, y, null, "white");
+                            osdToken, videoSourceToken, text, x, y, null, null);
                 } else {
                     // 无OSD，创建新的
                     result = OnvifUtil.createOSD(device.getServiceUrl(), device.getUsername(), device.getPassword(),
@@ -2613,6 +2639,16 @@ public class OnvifActivity extends AppCompatActivity {
                                     subnetMask,
                                     gateway,
                                     dns);
+
+                            // 界面收集的 DNS 单独通过标准 SetDNS 下发（DHCP 模式下输入框禁用，不会到这里）
+                            if (response != null && !useDhcp && !dns.isEmpty()) {
+                                try {
+                                    OnvifUtil.setDNS(device.getServiceUrl(),
+                                            device.getUsername(), device.getPassword(), dns);
+                                } catch (Exception dnsEx) {
+                                    AppErrorLogger.logError(TAG, "设置DNS失败: " + dnsEx.getMessage(), dnsEx);
+                                }
+                            }
 
                             if (response != null && !response.isEmpty()) {
                                 // 检查是否包含错误
