@@ -67,24 +67,32 @@
             android:paddingEnd="@dimen/space_4"
             android:paddingBottom="@dimen/space_4">
 
-            <!-- 启动时自动扫描：MD3 大胶囊按钮切换（开启=主题色实底，关闭=淡主题底）
-                 高度 56dp + 圆角 28dp（= 高度一半）形成胶囊形，不再用 14dp 圆角矩形 -->
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/autoScanToggle"
-                style="@style/Widget.NetworkTool.Button.TonalButton"
+            <!-- 启动时自动扫描：左边标题，右边 MaterialSwitch 开关（状态由代码同步，配色走 ThemeManager） -->
+            <LinearLayout
+                android:id="@+id/autoScanRow"
                 android:layout_width="match_parent"
-                android:layout_height="56dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:ellipsize="end"
-                android:text="启动时自动扫描：已关闭"
-                android:textSize="15sp"
-                app:cornerRadius="28dp"
-                app:icon="@drawable/ic_close"
-                app:iconGravity="textStart"
-                app:iconPadding="8dp" />
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center_vertical"
+                android:minHeight="48dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/autoScanTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="启动时自动扫描"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="15sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/autoScanSwitch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp" />
+
+            </LinearLayout>
 
             <TextView
                 android:layout_width="match_parent"

@@ -175,7 +175,7 @@ public class DeviceFragment extends Fragment {
     /**
      * 是否在进入设备页时自动扫描。
      * 默认关闭：主动探测（ONVIF/SADP/端口扫描）可能干扰局域网里的摄像头等设备，
-     * 需要的用户可在「设置 → 网络与权限 → 启动时自动扫描」里打开。
+     * 需要的用户可在设备页右上角「扫描设置 → 启动时自动扫描」里打开。
      */
     public static boolean isAutoScanEnabled(Context context) {
         if (context == null) return false;
@@ -187,7 +187,7 @@ public class DeviceFragment extends Fragment {
         }
     }
 
-    /** 写入「启动时自动扫描」设置（设置页开关调用） */
+    /** 写入「启动时自动扫描」设置（扫描设置弹窗保存时调用） */
     public static void setAutoScanEnabled(Context context, boolean enabled) {
         if (context == null) return;
         try {
@@ -1684,15 +1684,19 @@ public class DeviceFragment extends Fragment {
         SharedPreferences prefs = requireContext().getSharedPreferences(
                 "app_settings", Context.MODE_PRIVATE);
 
-        // 启动时自动扫描：大按钮开关（与 设置 → 网络与权限 里的开关同一个存储）
-        MaterialButton autoScanToggle = dialogView.findViewById(R.id.autoScanToggle);
+        // 启动时自动扫描：左标题 + 右开关（MaterialSwitch），暂存到点「保存」才写入
+        com.google.android.material.materialswitch.MaterialSwitch autoScanSwitch =
+                dialogView.findViewById(R.id.autoScanSwitch);
+        View autoScanRow = dialogView.findViewById(R.id.autoScanRow);
         final boolean[] autoScanState = { isAutoScanEnabled(requireContext()) };
-        if (autoScanToggle != null) {
-            renderAutoScanToggle(autoScanToggle, autoScanState[0]);
-            autoScanToggle.setOnClickListener(v -> {
-                autoScanState[0] = !autoScanState[0];
-                renderAutoScanToggle(autoScanToggle, autoScanState[0]);
-            });
+        if (autoScanSwitch != null) {
+            autoScanSwitch.setChecked(autoScanState[0]);
+            ThemeManager.applySwitchTheme(autoScanSwitch);
+            autoScanSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
+                    autoScanState[0] = isChecked);
+            if (autoScanRow != null) {
+                autoScanRow.setOnClickListener(v -> autoScanSwitch.toggle());
+            }
         }
 
         // 速度/模式跟排序、筛选弹窗用同一套选项行：点一下立刻有勾，
@@ -1758,13 +1762,6 @@ public class DeviceFragment extends Fragment {
         // 滚到底再往上拖只会继续滚内容，不会把弹窗关掉
         BottomSheetHelper.makeExpandable(dialog, 16);
         dialog.show();
-    }
-
-    /** 渲染扫描设置里的「启动时自动扫描」大按钮：开启=主题色实底，关闭=淡主题底 */
-    private void renderAutoScanToggle(MaterialButton button, boolean enabled) {
-        if (button == null) return;
-        button.setText(enabled ? "启动时自动扫描：已开启" : "启动时自动扫描：已关闭");
-        ThemeManager.applyToggleButton(button, enabled);
     }
 
     /** 扫描速度的可选项。key 必须和 {@link ScanSpeedConfig} 里的常量一致。 */
