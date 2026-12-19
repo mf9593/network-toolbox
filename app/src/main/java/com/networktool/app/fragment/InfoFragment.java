@@ -102,7 +102,7 @@ public class InfoFragment extends Fragment {
     private TextView statLatencyValue;
     private TextView statSpeedValue;
     private TextView statDevicesValue;
-    private LinearLayout homeDeviceContainer;
+    private LinearLayout homeToolContainer;
 
     private LinearLayout detailContainer;
     private SignalStrengthView signalChart;
@@ -159,8 +159,6 @@ public class InfoFragment extends Fragment {
 
     /** 主页卡片刷新间隔 */
     private static final long HOME_REFRESH_INTERVAL_MS = 5000L;
-    /** 上一次渲染的设备列表指纹，内容没变就不重建视图，避免闪烁 */
-    private String homeDevicesSignature;
     /** 延迟测量是否进行中，避免定时器叠加测速任务 */
     private boolean latencyMeasuring;
     /** 最近一次测到的延迟（-1 表示还没测到过） */
@@ -203,6 +201,7 @@ public class InfoFragment extends Fragment {
         refreshInfo();
         com.networktool.app.util.LanScanManager.addSnapshotListener(snapshotListener);
         loadHomeDevices();
+        loadHomeTools();
         measureGatewayLatency();
         collectRssi();
         mainHandler.post(rssiTimer);
@@ -272,11 +271,11 @@ public class InfoFragment extends Fragment {
         batteryTemperature = view.findViewById(R.id.batteryTemperature);
         heroContent = view.findViewById(R.id.heroContent);
 
-        // 三格指标 + 局域网设备 + 顶部更多
+        // 三格指标 + 常用工具 + 顶部更多
         statLatencyValue = view.findViewById(R.id.statLatencyValue);
         statSpeedValue = view.findViewById(R.id.statSpeedValue);
         statDevicesValue = view.findViewById(R.id.statDevicesValue);
-        homeDeviceContainer = view.findViewById(R.id.homeDeviceContainer);
+        homeToolContainer = view.findViewById(R.id.homeToolContainer);
 
         statLatencyCard = view.findViewById(R.id.statLatency);
         statSpeedCard = view.findViewById(R.id.statSpeed);
@@ -288,8 +287,8 @@ public class InfoFragment extends Fragment {
         if (statSpeedView != null) statSpeedView.setOnClickListener(v -> switchMainPage(2));
         View statDevicesView = view.findViewById(R.id.statDevices);
         if (statDevicesView != null) statDevicesView.setOnClickListener(v -> switchMainPage(1));
-        View homeDeviceAll = view.findViewById(R.id.homeDeviceAll);
-        if (homeDeviceAll != null) homeDeviceAll.setOnClickListener(v -> switchMainPage(1));
+        View homeToolAll = view.findViewById(R.id.homeToolAll);
+        if (homeToolAll != null) homeToolAll.setOnClickListener(v -> switchMainPage(3));
         View homeMore = view.findViewById(R.id.homeMore);
         if (homeMore != null) {
             homeMore.setOnClickListener(v -> {
@@ -448,79 +447,101 @@ public class InfoFragment extends Fragment {
         mainHandler.postDelayed(homeDevicesRefreshRunnable, 150);
     }
 
-    /** 主页「局域网设备」：读取上次扫描结果，最多展示 3 条 */
+    /** 主页「设备」指标：读取上次扫描结果（过滤到当前网段）更新数量 */
     private void loadHomeDevices() {
-        if (homeDeviceContainer == null || !isAdded()) return;
+        if (!isAdded()) return;
         try {
-            java.util.List<com.networktool.app.model.DeviceInfo> devices =
+            List<com.networktool.app.model.DeviceInfo> devices =
                     com.networktool.app.util.LanScanManager.getCachedDevices();
-            boolean fromLastScan = false;
             if (devices.isEmpty()) {
                 // 进程刚重启时内存快照是空的，用上次扫描落盘的记录兜底
                 devices = com.networktool.app.util.LanScanManager
                         .loadPersistedDevices(requireContext());
-                fromLastScan = !devices.isEmpty();
             }
-            // 换过网络的话旧记录里的设备已经不在同一网段，直接过滤掉，避免看起来像缓存
+            // 换过网络的话旧记录里的设备已经不在同一网段，直接过滤掉
             devices = filterToCurrentSubnet(devices);
-            // 顺序固定按 IP 排：扫描是边扫边加设备的，顺序一变整块就要重绘
-            try {
-                devices.sort((left, right) ->
-                        Long.compare(ipSortKey(left.getIp()), ipSortKey(right.getIp())));
-            } catch (Exception ignored) {
-            }
-
-            // 数量每次都刷：设备页扫到新设备时这里立刻跟着变，
-            // 不受下面「内容没变就不重绘」的影响
             if (statDevicesValue != null) {
                 String countText = devices.isEmpty() ? "--" : devices.size() + " 台";
                 if (!countText.contentEquals(statDevicesValue.getText())) {
                     statDevicesValue.setText(countText);
                 }
             }
-
-            // 指纹只算真正要渲染的内容（前 3 条 + 空/兜底状态），
-            // 第 4 台之后的变化不会引起重绘，刷新时就不会闪
-            StringBuilder signature = new StringBuilder();
-            int visibleCount = Math.min(3, devices.size());
-            for (int i = 0; i < visibleCount; i++) {
-                com.networktool.app.model.DeviceInfo device = devices.get(i);
-                signature.append(device.getIp()).append('#')
-                        .append(device.getTitle()).append('#')
-                        .append(device.getDescription()).append(';');
-            }
-            signature.append("empty=").append(devices.isEmpty())
-                     .append(";last=").append(fromLastScan);
-            String currentSignature = signature.toString();
-            if (currentSignature.equals(homeDevicesSignature)
-                    && homeDeviceContainer.getChildCount() > 0) {
-                return;
-            }
-            homeDevicesSignature = currentSignature;
-            homeDeviceContainer.removeAllViews();
-            if (devices.isEmpty()) {
-                TextView hint = new TextView(requireContext());
-                hint.setText("还没有扫描记录，点「全部」去扫描局域网设备");
-                hint.setTextSize(12f);
-                hint.setTextColor(ThemeManager.getOnSurfaceVariantColor(requireContext()));
-                hint.setBackgroundResource(R.drawable.bg_chip);
-                hint.setPadding((int) dp(14), (int) dp(14), (int) dp(14), (int) dp(14));
-                homeDeviceContainer.addView(hint);
-                return;
-            }
-            for (int i = 0; i < visibleCount; i++) {
-                addHomeDeviceRow(devices.get(i));
-            }
-            if (fromLastScan) {
-                // 数据来自上次扫描的落盘记录，标明一下，点「全部」可重新扫描
-                TextView note = new TextView(requireContext());
-                note.setText("以上为上次扫描记录，点「全部」可重新扫描");
-                note.setTextSize(11f);
-                note.setTextColor(ThemeManager.getOnSurfaceVariantColor(requireContext()));
-                note.setPadding(0, (int) dp(6), 0, 0);
-                homeDeviceContainer.addView(note);
-            }
         } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * 主页「常用工具」：显示工具页的「我的常用」，固定 5 列 × 最多 2 行（共 10 个），
+     * 不左右滑动；点卡片直接打开对应工具。
+     */
+    private void loadHomeTools() {
+        if (homeToolContainer == null || !isAdded()) return;
+        Context context = requireContext();
+        List<String> titles = com.networktool.app.util.ToolRegistry.readFavoriteTitles(context);
+        homeToolContainer.removeAllViews();
+        int accent = ThemeManager.getAccessibleThemeColor(context);
+        int surface = ThemeManager.getSurfaceColor(context);
+        int onSurfaceVariant = ThemeManager.getOnSurfaceVariantColor(context);
+        int stroke = (onSurfaceVariant & 0x00FFFFFF) | 0x33000000;
+
+        if (titles.isEmpty()) {
+            TextView hint = new TextView(context);
+            hint.setText("还没有常用工具，去「工具」页长按工具添加到常用");
+            hint.setTextSize(12f);
+            hint.setTextColor(onSurfaceVariant);
+            hint.setBackgroundResource(R.drawable.bg_chip);
+            int pad = (int) dp(14);
+            hint.setPadding(pad, pad, pad, pad);
+            hint.setOnClickListener(v -> switchMainPage(3));
+            homeToolContainer.addView(hint);
+            return;
+        }
+
+        LayoutInflater inflater = LayoutInflater.from(context);
+        final int columns = 5;
+        int rows = Math.min(2, (titles.size() + columns - 1) / columns);
+        int index = 0;
+        for (int r = 0; r < rows; r++) {
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (r > 0) rowParams.topMargin = (int) dp(6);
+            row.setLayoutParams(rowParams);
+            for (int c = 0; c < columns; c++) {
+                LinearLayout.LayoutParams cellParams = new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                int gap = (int) dp(3);
+                cellParams.setMarginStart(gap);
+                cellParams.setMarginEnd(gap);
+                if (index < titles.size()) {
+                    String title = titles.get(index);
+                    com.networktool.app.model.ToolItem tool =
+                            com.networktool.app.util.ToolRegistry.find(title);
+                    if (tool != null) {
+                        View card = inflater.inflate(R.layout.item_home_tool, row, false);
+                        card.setLayoutParams(cellParams);
+                        MaterialCardView materialCard = (MaterialCardView) card;
+                        materialCard.setCardBackgroundColor(surface);
+                        materialCard.setStrokeColor(stroke);
+                        ImageView icon = card.findViewById(R.id.homeToolIcon);
+                        TextView name = card.findViewById(R.id.homeToolName);
+                        icon.setImageResource(tool.getIconResId());
+                        icon.setColorFilter(accent, android.graphics.PorterDuff.Mode.SRC_IN);
+                        name.setText(title);
+                        name.setTextColor(onSurfaceVariant);
+                        card.setOnClickListener(v ->
+                                com.networktool.app.util.ToolRegistry.open(context, title));
+                        row.addView(card);
+                    } else {
+                        row.addView(new View(context), cellParams);
+                    }
+                    index++;
+                } else {
+                    row.addView(new View(context), cellParams);
+                }
+            }
+            homeToolContainer.addView(row);
         }
     }
 
@@ -581,59 +602,6 @@ public class InfoFragment extends Fragment {
             }
         }
         return result;
-    }
-
-    private void addHomeDeviceRow(com.networktool.app.model.DeviceInfo device) {
-        try {
-            View row = LayoutInflater.from(requireContext())
-                    .inflate(R.layout.item_home_device, homeDeviceContainer, false);
-            TextView title = row.findViewById(R.id.homeDeviceTitle);
-            TextView subtitle = row.findViewById(R.id.homeDeviceSubtitle);
-            TextView dot = row.findViewById(R.id.homeDeviceDot);
-            ImageView icon = row.findViewById(R.id.homeDeviceIcon);
-
-            title.setText(device.getTitle());
-            String desc = device.getDescription();
-            subtitle.setText(device.getIp() + " · "
-                    + (desc != null && !desc.isEmpty() ? desc : "在线"));
-            icon.setImageResource(homeDeviceIcon(device.getIconType()));
-            icon.setColorFilter(ThemeManager.getAccessibleThemeColor(requireContext()));
-            dot.setTextColor(ThemeManager.getSuccessColor(requireContext()));
-            try {
-                ((com.google.android.material.card.MaterialCardView) row)
-                        .setCardBackgroundColor(ThemeManager.getSurfaceColor(requireContext()));
-            } catch (Exception ignored) {
-            }
-            row.setOnClickListener(v -> switchMainPage(1));
-            homeDeviceContainer.addView(row);
-        } catch (Exception ignored) {
-        }
-    }
-
-    /** 设备类型 → 图标（与设备页保持一致） */
-    private int homeDeviceIcon(int iconType) {
-        switch (iconType) {
-            case com.networktool.app.model.DeviceInfo.ICON_ROUTER:
-                return R.drawable.ic_router;
-            case com.networktool.app.model.DeviceInfo.ICON_CAMERA:
-                return R.drawable.ic_camera;
-            case com.networktool.app.model.DeviceInfo.ICON_PHONE:
-                return R.drawable.ic_phone;
-            case com.networktool.app.model.DeviceInfo.ICON_PRINTER:
-                return R.drawable.ic_printer;
-            case com.networktool.app.model.DeviceInfo.ICON_DLNA:
-                return R.drawable.ic_dlna;
-            case com.networktool.app.model.DeviceInfo.ICON_NVR:
-                return R.drawable.ic_nvr;
-            case com.networktool.app.model.DeviceInfo.ICON_ONVIF:
-                return R.drawable.ic_onvif;
-            case com.networktool.app.model.DeviceInfo.ICON_ARP:
-                return R.drawable.ic_arp;
-            case com.networktool.app.model.DeviceInfo.ICON_SADP:
-                return R.drawable.ic_sadp;
-            default:
-                return R.drawable.ic_computer;
-        }
     }
 
     /** 切换到主页面的某个分页（0 首页 / 1 设备 / 2 无线 / 3 工具 / 4 设置） */

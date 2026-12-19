@@ -295,7 +295,7 @@
 
             </LinearLayout>
 
-            <!-- 局域网设备：展示上次扫描结果的前 3 条，点「全部」进入设备页 -->
+            <!-- 常用工具：与工具页「我的常用」同步，两行网格（最多 10 个），不左右滑动 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -308,11 +308,11 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="局域网设备"
+                    android:text="常用工具"
                     android:textAppearance="@style/TextAppearance.NetworkTool.SectionTitle" />
 
                 <TextView
-                    android:id="@+id/homeDeviceAll"
+                    android:id="@+id/homeToolAll"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:background="?attr/selectableItemBackgroundBorderless"
@@ -322,7 +322,7 @@
             </LinearLayout>
 
             <LinearLayout
-                android:id="@+id/homeDeviceContainer"
+                android:id="@+id/homeToolContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/space_2"
