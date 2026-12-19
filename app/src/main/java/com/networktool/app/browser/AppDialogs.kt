@@ -1,8 +1,6 @@
 package com.networktool.app.browser
 
 import com.networktool.app.R
-import com.networktool.app.util.OptionSheets
-import com.networktool.app.adapter.ScanOptionAdapter
 
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -28,24 +26,26 @@ object AppDialogs {
         val items = Prefs.RESOLUTIONS
         val current = Prefs.currentResolution(prefs.desktopWidth, prefs.resolutionHeight)
         val index = items.indexOf(current).coerceAtLeast(0)
-        val options = items.map {
-            ScanOptionAdapter.Option(it.label, it.label, "")
-        }
-        OptionSheets.show(activity, activity.getString(R.string.db_setting_desktop_width),
-            "网页排版用的虚拟窗口大小", options, current?.label) { option ->
-            val picked = items.first { it.label == option.key }
-            BrowserLog.i(
-                TAG,
-                "桌面分辨率 ${prefs.desktopWidth}×${prefs.resolutionHeight} -> ${picked.label}"
-            )
-            // 自适应也要写宽度（固定 AUTO_WIDTH，见 Prefs.AUTO_WIDTH 的说明）：
-            // 只有竖屏满屏这一档是无高度限制的，排版宽度再用 2560 会让正文小到看不清。
-            prefs.desktopWidth = picked.width
-            prefs.resolutionHeight = picked.height
-            // 虚拟窗口尺寸变了：重建标签（排版宽度和 WebView 高度都要跟着变）
-            MainActivity.instance?.rebuildTabsForSettings()
-            onApplied()
-        }
+        val labels = items.map { it.label }.toTypedArray()
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.db_setting_desktop_width)
+            .setSingleChoiceItems(labels, index) { dialog, which ->
+                dialog.dismiss()
+                val picked = items[which]
+                BrowserLog.i(
+                    TAG,
+                    "桌面分辨率 ${prefs.desktopWidth}×${prefs.resolutionHeight} -> ${picked.label}"
+                )
+                // 自适应也要写宽度（固定 AUTO_WIDTH，见 Prefs.AUTO_WIDTH 的说明）：
+                // 只有竖屏满屏这一档是无高度限制的，排版宽度再用 2560 会让正文小到看不清。
+                prefs.desktopWidth = picked.width
+                prefs.resolutionHeight = picked.height
+                // 虚拟窗口尺寸变了：重建标签（排版宽度和 WebView 高度都要跟着变）
+                MainActivity.instance?.rebuildTabsForSettings()
+                onApplied()
+            }
+            .setNegativeButton(R.string.db_cancel, null)
+            .show()
     }
 
 
